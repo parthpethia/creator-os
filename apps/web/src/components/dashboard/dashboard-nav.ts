@@ -1,0 +1,33 @@
+export type DashboardNavItem = {
+  label: string;
+  href: string;
+  description: string;
+};
+
+export const dashboardNavItems: DashboardNavItem[] = [
+  {
+    label: "Upload Scripts",
+    href: "/dashboard/upload-scripts",
+    description: "Ingest past scripts and content assets.",
+  },
+  {
+    label: "Creator DNA",
+    href: "/dashboard/creator-dna",
+    description: "Analyze voice, tone, and style signatures.",
+  },
+  {
+    label: "Idea Lab",
+    href: "/dashboard/idea-lab",
+    description: "Discover high-upside content opportunities.",
+  },
+  {
+    label: "Script Studio",
+    href: "/dashboard/script-studio",
+    description: "Generate scripts in your creator voice.",
+  },
+  {
+    label: "Settings",
+    href: "/dashboard/settings",
+    description: "Manage workspace and profile preferences.",
+  },
+];
