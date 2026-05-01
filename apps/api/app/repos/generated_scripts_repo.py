@@ -16,6 +16,27 @@ class GeneratedScriptsRepository:
         structure_json = dict(script.structure_json)
         structure_json["_creator_notes"] = script.creator_notes
         structure_json["_export_payload"] = script.export_payload
+        # Sprint 4: Voice intelligence + trace metadata.
+        structure_json["_voice_intelligence"] = {
+            "voice_confidence_used": script.voice_confidence_used,
+            "prior_script_count": script.prior_script_count,
+            "retrieved_chunk_count": script.retrieved_chunk_count,
+            "dominant_tone_used": script.dominant_tone_used,
+            "top_patterns_used": script.top_patterns_used,
+            "voice_context_enabled": script.voice_context_enabled,
+            # Upgrade 12: strength label
+            "retrieval_strength": script.retrieval_strength,
+            # Upgrade 13: disabled reason
+            "voice_disabled_reason": script.voice_disabled_reason,
+            # Upgrade 15: comparison metadata
+            "primary_pattern": "",
+            "secondary_pattern": "",
+        }
+        # Sprint 6: Performance intelligence
+        structure_json["_performance_intelligence"] = {
+            "performance_confidence": script.performance_confidence,
+            "best_performing_pattern_used": script.best_performing_pattern_used,
+        }
         return {
             "id": str(script.id),
             "user_id": str(user_id),
@@ -30,6 +51,8 @@ class GeneratedScriptsRepository:
             "hook_match_score": script.hook_match_score,
             "strategic_alignment_score": script.strategic_alignment_score,
             "generation_status": status,
+            "is_published": script.is_published,
+            "published_at": script.published_at.isoformat() if script.published_at else None,
         }
 
     @staticmethod
@@ -60,6 +83,25 @@ class GeneratedScriptsRepository:
 
     def _to_schema(self, row: dict) -> GeneratedScriptOut:
         structure, creator_notes, export_payload = self._parse_structure(row.get("structure_json"))
+
+        # Sprint 4: Read voice intelligence from structure_json.
+        raw_structure = row.get("structure_json")
+        if isinstance(raw_structure, str):
+            try:
+                raw_structure = json.loads(raw_structure)
+            except (json.JSONDecodeError, TypeError):
+                raw_structure = {}
+        elif not isinstance(raw_structure, dict):
+            raw_structure = {}
+        vi = raw_structure.get("_voice_intelligence", {})
+        if not isinstance(vi, dict):
+            vi = {}
+
+        # Sprint 6: Performance intelligence
+        pi = raw_structure.get("_performance_intelligence", {})
+        if not isinstance(pi, dict):
+            pi = {}
+
         return GeneratedScriptOut(
             id=row["id"],
             user_id=row["user_id"],
@@ -89,6 +131,19 @@ class GeneratedScriptsRepository:
             generation_status=row.get("generation_status") or "draft",
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            # Sprint 4: Voice intelligence metadata (safe defaults for old rows).
+            voice_confidence_used=vi.get("voice_confidence_used", 0),
+            prior_script_count=vi.get("prior_script_count", 0),
+            retrieved_chunk_count=vi.get("retrieved_chunk_count", 0),
+            dominant_tone_used=vi.get("dominant_tone_used", ""),
+            top_patterns_used=vi.get("top_patterns_used", []),
+            voice_context_enabled=vi.get("voice_context_enabled", True),
+            retrieval_strength=vi.get("retrieval_strength", ""),
+            voice_disabled_reason=vi.get("voice_disabled_reason", ""),
+            is_published=row.get("is_published", False),
+            published_at=row.get("published_at"),
+            performance_confidence=pi.get("performance_confidence", 0),
+            best_performing_pattern_used=pi.get("best_performing_pattern_used", ""),
         )
 
     async def create(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
@@ -120,3 +175,25 @@ class GeneratedScriptsRepository:
         )
         rows = self.db.ensure_data(response, "Failed to save generated script draft")
         return self._to_schema(rows[0])
+
+    async def publish(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
+        from datetime import datetime, timezone
+        self.db.ensure_user_row(user_id=user_id)
+        
+        # Verify ownership first
+        check_res = self.db.client.table("generated_scripts").select("id").eq("id", str(script_id)).eq("user_id", str(user_id)).execute()
+        self.db.ensure_data(check_res, "Script not found")
+
+        response = (
+            self.db.client.table("generated_scripts")
+            .update({
+                "is_published": True,
+                "published_at": datetime.now(timezone.utc).isoformat(),
+                "generation_status": "exported"
+            })
+            .eq("id", str(script_id))
+            .execute()
+        )
+        rows = self.db.ensure_data(response, "Failed to publish generated script")
+        return self._to_schema(rows[0])
+

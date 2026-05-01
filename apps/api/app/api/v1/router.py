@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import dna, ideas, scripts
+from app.api.v1.endpoints import audience, dna, ideas, scripts, voice, performance
 
 router = APIRouter()
 
@@ -13,3 +13,6 @@ def health_check() -> dict[str, str]:
 router.include_router(scripts.router)
 router.include_router(dna.router)
 router.include_router(ideas.router)
+router.include_router(voice.router)
+router.include_router(audience.router)
+router.include_router(performance.router)

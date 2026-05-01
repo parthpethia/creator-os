@@ -13,6 +13,7 @@ from app.schemas.scripts import (
     ScriptSaveDraftResponse,
     ScriptUploadRequest,
     ScriptUploadResponse,
+    ScriptPublishRequest,
 )
 from app.services.factory import scripts_service
 
@@ -63,4 +64,20 @@ async def save_draft(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to save draft right now",
+        ) from exc
+
+
+@router.patch("/{script_id}/publish", response_model=ScriptSaveDraftResponse)
+async def publish_script(
+    script_id: UUID,
+    payload: ScriptPublishRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptSaveDraftResponse:
+    try:
+        script = await scripts_service.publish_script(user_id=user_id, script_id=script_id)
+        return ScriptSaveDraftResponse(script=script)
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to publish script right now",
         ) from exc

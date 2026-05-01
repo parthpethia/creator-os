@@ -7,6 +7,7 @@ import type {
   ScriptSaveDraftResponse,
   ScriptUploadRequest,
   ScriptUploadResponse,
+  ScriptPublishRequest,
 } from "./types";
 
 export async function uploadScripts(
@@ -48,6 +49,19 @@ export async function saveDraftScript(
   return apiRequest<ScriptSaveDraftResponse>({
     method: "POST",
     path: "/api/v1/scripts/save-draft",
+    body: payload,
+    options,
+  });
+}
+
+export async function publishScript(
+  scriptId: string,
+  payload: ScriptPublishRequest = { is_published: true },
+  options?: ApiClientOptions,
+): Promise<ScriptSaveDraftResponse> {
+  return apiRequest<ScriptSaveDraftResponse>({
+    method: "PATCH",
+    path: `/api/v1/scripts/${scriptId}/publish`,
     body: payload,
     options,
   });

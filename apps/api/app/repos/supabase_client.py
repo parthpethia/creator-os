@@ -32,13 +32,19 @@ class SupabaseRepoClient:
 
     def ensure_user_row(self, user_id: UUID) -> None:
         # Keeps FK chain valid: auth.users -> public.users -> product tables.
+        # Uses INSERT with ON CONFLICT DO NOTHING to avoid overwriting
+        # real user data (email, display_name) with placeholders.
         placeholder_email = f"{user_id}@creatoros.local"
         payload = {
             "id": str(user_id),
             "email": placeholder_email,
             "display_name": "Creator",
         }
-        response = self.client.table("users").upsert(payload).execute()
+        response = (
+            self.client.table("users")
+            .upsert(payload, on_conflict="id", ignore_duplicates=True)
+            .execute()
+        )
         if getattr(response, "error", None):
             raise RepositoryError(f"Failed to ensure user row: {response.error}")
 

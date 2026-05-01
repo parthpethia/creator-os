@@ -35,7 +35,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/dashboard`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
     if (error) setErrorMessage(error.message);
@@ -75,6 +75,12 @@ export default function LoginPage() {
           placeholder="••••••••"
           autoComplete="current-password"
         />
+
+        <div className="flex items-center justify-end">
+          <Link href="/auth/forgot-password" className="text-xs text-slate-400 hover:text-white transition">
+            Forgot password?
+          </Link>
+        </div>
 
         <div className="pt-2">
           <PrimaryButton label={isSubmitting ? "Signing in..." : "Login to CreatorOS"} disabled={isSubmitting} />

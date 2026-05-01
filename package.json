@@ -1,0 +1,10 @@
+{
+  "name": "creator-os",
+  "private": true,
+  "scripts": {
+    "web": "pnpm --filter creatoros-web dev",
+    "web:build": "pnpm --filter creatoros-web build",
+    "api": "cd apps/api && python run.py",
+    "dev": "pnpm --filter creatoros-web dev"
+  }
+}

@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { ApiError, getLatestDNA, getLatestIdeas, getLatestScript, type IdeaOut } from "../../lib/api";
+import { ApiError, getLatestDNA, getLatestIdeas, getLatestScript, getVoiceProfile, getLatestAudience, type BrandVoiceOut, type IdeaOut, type AudiencePersonaOut } from "../../lib/api";
 import { useUserContext } from "../../lib/auth/user-context";
 import { setContinuityJson, setContinuityString } from "../../lib/continuity/storage";
 import { useCreatorProfile } from "../../lib/users/use-creator-profile";
+import { BrandVoiceCard } from "../../components/dashboard/brand-voice-card";
+import { AudiencePersonaCard } from "../../components/dashboard/audience-persona-card";
+import { PerformanceIntelligenceCard } from "../../components/dashboard/PerformanceIntelligenceCard";
+import { PerformanceEntryModal } from "../../components/dashboard/PerformanceEntryModal";
+import type { GeneratedScriptOut } from "../../lib/api";
 
 const quickActions = [
   {
@@ -45,7 +50,10 @@ export default function DashboardHomePage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dnaConfidence, setDnaConfidence] = useState<number | null>(null);
   const [bestNextMove, setBestNextMove] = useState<IdeaOut | null>(null);
-  const [latestScriptTitle, setLatestScriptTitle] = useState<string | null>(null);
+  const [latestScriptObj, setLatestScriptObj] = useState<GeneratedScriptOut | null>(null);
+  const [voiceProfile, setVoiceProfile] = useState<BrandVoiceOut | null>(null);
+  const [audiencePersona, setAudiencePersona] = useState<AudiencePersonaOut | null>(null);
+  const [isPerfModalOpen, setIsPerfModalOpen] = useState(false);
 
   useEffect(() => {
     const userId = user?.id;
@@ -59,10 +67,12 @@ export default function DashboardHomePage() {
       setIsLoading(true);
       setLoadError(null);
       try {
-        const [dna, ideas, script] = await Promise.all([
+        const [dna, ideas, script, voiceData, audienceData] = await Promise.all([
           getLatestDNA({ userId, authToken }),
           getLatestIdeas({ userId, authToken }),
           getLatestScript({ userId, authToken }),
+          getVoiceProfile({ userId, authToken }).catch(() => ({ voice: null })),
+          getLatestAudience({ userId, authToken }).catch(() => ({ persona: null })),
         ]);
         setDnaConfidence(dna.profile?.confidence_score ?? null);
         if (dna.profile) {
@@ -70,7 +80,9 @@ export default function DashboardHomePage() {
           setContinuityString(userId, "dna-ready", "true");
         }
         setBestNextMove(ideas.best_next_move ?? null);
-        setLatestScriptTitle(script.script?.title ?? null);
+        setLatestScriptObj(script.script ?? null);
+        setVoiceProfile(voiceData.voice ?? null);
+        setAudiencePersona(audienceData.persona ?? null);
       } catch (error) {
         setLoadError(error instanceof ApiError ? error.message : "Unable to load your continuity state.");
       } finally {
@@ -98,11 +110,11 @@ export default function DashboardHomePage() {
         : "Generate ideas in Idea Lab to get an immediate next move.",
     },
     {
-      label: "Resume Latest Draft",
-      value: latestScriptTitle ?? "No draft yet",
-      context: latestScriptTitle
+      label: "Resume Latest Script",
+      value: latestScriptObj?.title ?? "No script yet",
+      context: latestScriptObj
         ? "Jump back into Script Studio and keep shipping."
-        : "Your first draft will appear here after script generation.",
+        : "Your first script will appear here after generation.",
     },
   ];
 
@@ -140,6 +152,35 @@ export default function DashboardHomePage() {
         {isLoading ? <p className="mt-4 text-xs text-slate-400">Syncing continuity state...</p> : null}
         {loadError ? <p className="mt-4 text-xs text-rose-200">Continuity sync issue: {loadError}</p> : null}
       </section>
+
+      <BrandVoiceCard voice={voiceProfile} />
+
+      <AudiencePersonaCard persona={audiencePersona} />
+
+      <PerformanceIntelligenceCard />
+
+      {latestScriptObj && latestScriptObj.is_published && (
+        <div className="flex justify-end">
+          <button
+            onClick={() => setIsPerfModalOpen(true)}
+            className="rounded-lg bg-white/5 border border-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+          >
+            Log Performance for Latest Script
+          </button>
+        </div>
+      )}
+
+      {latestScriptObj && (
+        <PerformanceEntryModal
+          scriptId={latestScriptObj.id}
+          isOpen={isPerfModalOpen}
+          onClose={() => setIsPerfModalOpen(false)}
+          onSuccess={() => {
+            // Option to refresh intel here
+            window.location.reload();
+          }}
+        />
+      )}
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">
         <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">

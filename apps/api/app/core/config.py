@@ -51,6 +51,33 @@ class Settings:
         self.anthropic_api_key = getenv("ANTHROPIC_API_KEY", "")
         self.hf_api_key = getenv("HF_API_KEY", "")
 
+        # --- Voice retrieval (Sprint 4) ---
+        self.voice_similarity_threshold = float(
+            getenv("VOICE_SIMILARITY_THRESHOLD", "0.05")
+        )  # 0.05 for mock embeddings; raise to ~0.65 for real
+
+        self.voice_retrieval_per_category = int(
+            getenv("VOICE_RETRIEVAL_PER_CATEGORY", "3")
+        )  # Top-k chunks per category before dedup
+
+        self.voice_retrieval_categories = ["hook", "body", "cta", "vocabulary"]
+
+        # Quality floor — below this avg similarity, voice influence
+        # is reduced or disabled entirely to prevent noisy guidance.
+        self.voice_quality_floor = float(
+            getenv("VOICE_QUALITY_FLOOR", "0.03")
+        )  # 0.03 for mock; raise to ~0.55 for real embeddings
+
+        # Vocabulary bias cap.
+        self.voice_max_vocabulary_hints = int(
+            getenv("VOICE_MAX_VOCABULARY_HINTS", "5")
+        )
+
+        # A/B mode — env-level default (can be overridden per-request).
+        self.use_voice_context = getenv(
+            "USE_VOICE_CONTEXT", "true"
+        ).lower() == "true"
+
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"

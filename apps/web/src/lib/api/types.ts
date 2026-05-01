@@ -113,6 +113,39 @@ export type GeneratedScriptOut = EntityBase & {
   strategic_alignment_score: number;
   export_payload: Record<string, string>;
   generation_status: string;
+  // Sprint 4: Voice intelligence metadata
+  voice_confidence_used: number;
+  prior_script_count: number;
+  retrieved_chunk_count: number;
+  dominant_tone_used: string;
+  top_patterns_used: string[];
+  voice_context_enabled: boolean;
+  retrieval_strength: string;
+  voice_disabled_reason: string;
+  // Sprint 5: Audience resonance metadata
+  audience_sophistication: string;
+  audience_resonance_themes: string[];
+  audience_cta_recommendation: string;
+  audience_confidence: number;
+  // Sprint 6: Performance Loop
+  is_published: boolean;
+  published_at: string | null;
+  performance_confidence: number;
+  best_performing_pattern_used: string;
+};
+
+export type BrandVoiceOut = EntityBase & {
+  user_id: UUID;
+  name: string;
+  tone_map: Record<string, number>;
+  vocabulary: string[];
+  sentence_style: Record<string, string>;
+  sample_count: number;
+  is_default: boolean;
+};
+
+export type VoiceProfileResponse = {
+  voice: BrandVoiceOut | null;
 };
 
 export type ScriptGenerateResponse = {
@@ -129,4 +162,83 @@ export type ScriptSaveDraftRequest = {
 
 export type ScriptSaveDraftResponse = {
   script: GeneratedScriptOut;
+};
+
+export type ScriptPublishRequest = {
+  is_published?: boolean;
+};
+
+
+// ---------------------------------------------------------------------------
+// Sprint 5: Audience Persona
+// ---------------------------------------------------------------------------
+
+export type AudiencePersonaOut = EntityBase & {
+  user_id: UUID;
+  name: string;
+  sophistication_level: "beginner" | "intermediate" | "advanced";
+  emotional_drivers: string[];
+  pain_points: string[];
+  aspiration_themes: string[];
+  cta_psychology: Record<string, string>;
+  resonance_themes: string[];
+  messaging_recommendations: string[];
+  platforms: string[];
+  confidence_score: number;
+};
+
+export type AudienceAnalyzeResponse = {
+  persona: AudiencePersonaOut;
+  based_on_script_count: number;
+  input_signals_used: Record<string, unknown>;
+};
+
+export type AudienceLatestResponse = {
+  persona: AudiencePersonaOut | null;
+};
+
+// ---------------------------------------------------------------------------
+// Sprint 6: Performance Loop
+// ---------------------------------------------------------------------------
+
+export type PerformanceSnapshotIn = {
+  generated_script_id: UUID;
+  snapshot_type: "day1" | "day7" | "day30" | "custom";
+  creator_goal: "growth" | "authority" | "conversion" | "community";
+  views: number;
+  retention: number;
+  saves: number;
+  comments: number;
+  ctr: number;
+  shares: number;
+  raw_payload?: Record<string, unknown> | null;
+};
+
+export type PerformanceSnapshotOut = EntityBase & {
+  user_id: UUID;
+  generated_script_id: UUID;
+  snapshot_type: string;
+  creator_goal: string;
+  views: number;
+  retention: number;
+  saves: number;
+  comments: number;
+  ctr: number;
+  shares: number;
+  reach_score: number;
+  resonance_score: number;
+  raw_payload?: Record<string, unknown> | null;
+};
+
+export type PerformanceIntelligenceOut = {
+  best_pattern: string;
+  worst_pattern: string;
+  winning_hooks: string[];
+  cta_insights: string;
+  audience_resonance_insights: string;
+  strategic_recommendations: string[];
+  confidence_score: number;
+  reach_score: number;
+  resonance_score: number;
+  insufficient_data: boolean;
 };

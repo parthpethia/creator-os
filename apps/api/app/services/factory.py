@@ -1,31 +1,83 @@
+from app.repos.audience_personas_repo import AudiencePersonasRepository
+from app.repos.brand_voice_repo import BrandVoiceRepository
 from app.repos.creator_profiles_repo import CreatorProfilesRepository
 from app.repos.generated_scripts_repo import GeneratedScriptsRepository
 from app.repos.ideas_repo import IdeasRepository
 from app.repos.scripts_repo import ScriptsRepository
+from app.repos.usage_logs_repo import UsageLogsRepository
+from app.repos.voice_embeddings_repo import VoiceEmbeddingsRepository
+from app.repos.performance_repo import PerformanceSnapshotsRepository
+from app.core.config import get_settings
 from app.services.ai_service import AIService
+from app.services.audience_engine import AudienceEngine
 from app.services.dna_service import DnaService
+from app.services.embedding_service import EmbeddingService
 from app.services.ideas_service import IdeasService
 from app.services.scripts_service import ScriptsService
+from app.services.voice_ingest_service import VoiceIngestService
+from app.services.voice_retrieval_service import VoiceRetrievalService
+from app.services.performance_engine import PerformanceEngine
 
 scripts_repo = ScriptsRepository()
 creator_profiles_repo = CreatorProfilesRepository()
 ideas_repo = IdeasRepository()
 generated_scripts_repo = GeneratedScriptsRepository()
+brand_voice_repo = BrandVoiceRepository()
+voice_embeddings_repo = VoiceEmbeddingsRepository()
+audience_personas_repo = AudiencePersonasRepository()
+performance_repo = PerformanceSnapshotsRepository()
+usage_logs_repo = UsageLogsRepository()
 ai_service = AIService()
+embedding_service = EmbeddingService()
+settings = get_settings()
+
+# Sprint 4: Voice retrieval service.
+voice_retrieval_service = VoiceRetrievalService(
+    voice_embeddings_repo=voice_embeddings_repo,
+    brand_voice_repo=brand_voice_repo,
+    embedding_service=embedding_service,
+    settings=settings,
+)
+
+# Sprint 5: Audience Persona Engine.
+audience_engine = AudienceEngine(
+    scripts_repo=scripts_repo,
+    creator_profiles_repo=creator_profiles_repo,
+    brand_voice_repo=brand_voice_repo,
+    audience_personas_repo=audience_personas_repo,
+    usage_logs_repo=usage_logs_repo,
+)
+
+# Sprint 6: Performance Engine
+performance_engine = PerformanceEngine(
+    performance_repo=performance_repo,
+    generated_scripts_repo=generated_scripts_repo,
+)
 
 scripts_service = ScriptsService(
     scripts_repo=scripts_repo,
     creator_profiles_repo=creator_profiles_repo,
     ideas_repo=ideas_repo,
     generated_scripts_repo=generated_scripts_repo,
+    voice_retrieval_service=voice_retrieval_service,
+    audience_engine=audience_engine,
+    performance_engine=performance_engine,
+    settings=settings,
 )
 dna_service = DnaService(
     scripts_repo=scripts_repo,
     creator_profiles_repo=creator_profiles_repo,
     ai_service=ai_service,
+    audience_engine=audience_engine,
 )
 ideas_service = IdeasService(
     creator_profiles_repo=creator_profiles_repo,
     ideas_repo=ideas_repo,
     ai_service=ai_service,
+)
+voice_ingest_service = VoiceIngestService(
+    brand_voice_repo=brand_voice_repo,
+    voice_embeddings_repo=voice_embeddings_repo,
+    usage_logs_repo=usage_logs_repo,
+    embedding_service=embedding_service,
 )

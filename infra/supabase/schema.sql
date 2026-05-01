@@ -86,6 +86,8 @@ create table if not exists public.generated_scripts (
   hook_match_score int check (hook_match_score between 0 and 100),
   strategic_alignment_score int check (strategic_alignment_score between 0 and 100),
   generation_status text not null default 'draft', -- draft | saved | exported
+  is_published boolean not null default false,
+  published_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -102,6 +104,33 @@ create index if not exists idx_generated_scripts_user_created
 
 create index if not exists idx_generated_scripts_idea_id
   on public.generated_scripts (idea_id);
+
+-- 6) script_performance_snapshots
+-- Captures post-publication performance data to drive CreatorOS intelligence.
+create table if not exists public.script_performance_snapshots (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  generated_script_id uuid not null references public.generated_scripts(id) on delete cascade,
+  snapshot_type text not null, -- day1 | day7 | day30 | custom
+  creator_goal text not null, -- growth | authority | conversion | community
+  views int not null default 0,
+  retention numeric not null default 0, -- percentage
+  saves int not null default 0,
+  comments int not null default 0,
+  ctr numeric not null default 0, -- percentage
+  shares int not null default 0,
+  reach_score int not null default 0,
+  resonance_score int not null default 0,
+  raw_payload jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_script_performance_snapshots_user
+  on public.script_performance_snapshots (user_id, created_at desc);
+
+create index if not exists idx_script_performance_snapshots_script
+  on public.script_performance_snapshots (generated_script_id);
 
 -- Generic updated_at trigger helper.
 create or replace function public.set_updated_at()
@@ -139,12 +168,18 @@ create trigger trg_generated_scripts_updated_at
 before update on public.generated_scripts
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_script_performance_snapshots_updated_at on public.script_performance_snapshots;
+create trigger trg_script_performance_snapshots_updated_at
+before update on public.script_performance_snapshots
+for each row execute function public.set_updated_at();
+
 -- Row Level Security: user-is-owner model for MVP.
 alter table public.users enable row level security;
 alter table public.creator_profiles enable row level security;
 alter table public.uploaded_scripts enable row level security;
 alter table public.generated_ideas enable row level security;
 alter table public.generated_scripts enable row level security;
+alter table public.script_performance_snapshots enable row level security;
 
 drop policy if exists users_owner_access on public.users;
 create policy users_owner_access on public.users
@@ -172,6 +207,12 @@ with check (auth.uid() = user_id);
 
 drop policy if exists generated_scripts_owner_access on public.generated_scripts;
 create policy generated_scripts_owner_access on public.generated_scripts
+for all
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+drop policy if exists script_performance_snapshots_owner_access on public.script_performance_snapshots;
+create policy script_performance_snapshots_owner_access on public.script_performance_snapshots
 for all
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);

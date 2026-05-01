@@ -1,4 +1,8 @@
+from __future__ import annotations
+
+import logging
 import re
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -9,6 +13,11 @@ from app.schemas.dna import CreatorProfileOut
 from app.schemas.scripts import UploadedScriptOut
 from app.services.ai_service import AIService
 
+if TYPE_CHECKING:
+    from app.services.audience_engine import AudienceEngine
+
+logger = logging.getLogger(__name__)
+
 
 class DnaService:
     def __init__(
@@ -16,10 +25,12 @@ class DnaService:
         scripts_repo: ScriptsRepository,
         creator_profiles_repo: CreatorProfilesRepository,
         ai_service: AIService,
+        audience_engine: AudienceEngine | None = None,
     ) -> None:
         self.scripts_repo = scripts_repo
         self.creator_profiles_repo = creator_profiles_repo
         self.ai_service = ai_service
+        self.audience_engine = audience_engine
 
     def _script_texts(self, scripts: list[UploadedScriptOut]) -> list[str]:
         return [s.raw_text.strip() for s in scripts if s.raw_text and s.raw_text.strip()]
@@ -186,6 +197,20 @@ class DnaService:
             confidence_score=confidence_score,
         )
         saved = await self.creator_profiles_repo.upsert(user_id=user_id, profile=profile)
+
+        # Sprint 5: Auto-run audience analysis after DNA.
+        # Unified intelligence pipeline — DNA → Voice → Audience.
+        if self.audience_engine:
+            try:
+                await self.audience_engine.analyze(user_id=user_id)
+            except Exception:
+                # Non-blocking: audience analysis failure should never
+                # break the DNA pipeline. It will be available on next run.
+                logger.warning(
+                    "Audience auto-analysis failed for user %s (non-blocking)",
+                    user_id,
+                )
+
         return saved, len(scripts)
 
     async def get_latest(self, user_id: UUID) -> CreatorProfileOut | None:

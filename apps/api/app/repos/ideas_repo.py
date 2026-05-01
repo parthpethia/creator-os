@@ -51,15 +51,25 @@ class IdeasRepository:
 
     async def replace_for_user(self, user_id: UUID, ideas: Sequence[IdeaOut]) -> list[IdeaOut]:
         self.db.ensure_user_row(user_id=user_id)
+        # Delete existing ideas for this user before inserting new ones.
+        # Note: If the insert below fails, the old ideas are lost. This is
+        # acceptable for MVP but should be wrapped in a DB transaction later.
         delete_response = self.db.client.table("generated_ideas").delete().eq("user_id", str(user_id)).execute()
         if getattr(delete_response, "error", None):
             raise RepositoryError(f"Failed to clear generated ideas: {delete_response.error}")
         if not ideas:
             return []
         payload = [self._to_row(user_id=user_id, idea=idea) for idea in ideas]
-        response = self.db.client.table("generated_ideas").insert(payload).execute()
-        rows = self.db.ensure_data(response, "Failed to replace generated ideas")
-        return [self._to_schema(row) for row in rows]
+        try:
+            response = self.db.client.table("generated_ideas").insert(payload).execute()
+            rows = self.db.ensure_data(response, "Failed to replace generated ideas")
+            return [self._to_schema(row) for row in rows]
+        except RepositoryError:
+            # Re-raise with clearer context so callers know data was deleted
+            raise RepositoryError(
+                "Ideas were cleared but new ideas failed to save. "
+                "Please regenerate your ideas to recover."
+            )
 
     async def list_by_user(self, user_id: UUID) -> list[IdeaOut]:
         response = (

@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -38,6 +39,8 @@ class ScriptGenerateRequest(BaseModel):
     selected_format: str = Field(description="short-form|long-form|carousel|thread")
     make_more_viral: bool = False
     make_more_authority_driven: bool = False
+    # Sprint 4 Upgrade 6: per-request A/B override (None = use env default)
+    use_voice_context: bool | None = None
 
 
 class GeneratedScriptOut(EntityBase):
@@ -56,6 +59,28 @@ class GeneratedScriptOut(EntityBase):
     strategic_alignment_score: int
     export_payload: dict[str, str]
     generation_status: str = "draft"
+    # Sprint 4: Visible voice intelligence metadata
+    voice_confidence_used: int = 0
+    prior_script_count: int = 0
+    retrieved_chunk_count: int = 0
+    dominant_tone_used: str = ""
+    top_patterns_used: list[str] = Field(default_factory=list)
+    # Upgrade 6: A/B tracking
+    voice_context_enabled: bool = True
+    # Upgrade 12: retrieval strength
+    retrieval_strength: str = ""
+    # Upgrade 13: disabled reason
+    voice_disabled_reason: str = ""
+    # Sprint 5: Audience resonance metadata
+    audience_sophistication: str = ""
+    audience_resonance_themes: list[str] = Field(default_factory=list)
+    audience_cta_recommendation: str = ""
+    audience_confidence: int = 0
+    # Sprint 6: Performance Loop
+    is_published: bool = False
+    published_at: datetime | None = None
+    performance_confidence: int = 0
+    best_performing_pattern_used: str = ""
 
 
 class ScriptGenerateResponse(BaseModel):
@@ -72,3 +97,8 @@ class ScriptSaveDraftRequest(BaseModel):
 
 class ScriptSaveDraftResponse(BaseModel):
     script: GeneratedScriptOut
+
+
+class ScriptPublishRequest(BaseModel):
+    is_published: bool = True
+

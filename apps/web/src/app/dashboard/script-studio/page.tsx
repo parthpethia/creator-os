@@ -11,12 +11,16 @@ import { ScriptGenerationPanel } from "../../../components/script-studio/script-
 import type { ScriptIdeaContext, ScriptSections } from "../../../components/script-studio/script-studio-types";
 import { SelectedIdeaContext } from "../../../components/script-studio/selected-idea-context";
 import { VoiceMatchIndicators } from "../../../components/script-studio/voice-match-indicators";
+import { VoiceIntelligencePanel } from "../../../components/script-studio/voice-intelligence-panel";
+import { AudienceResonancePanel } from "../../../components/script-studio/audience-resonance-panel";
+import { PerformanceReviewPanel } from "../../../components/script-studio/PerformanceReviewPanel";
 import type { IdeaFormat } from "../../../components/ideas/idea-types";
 import {
   ApiError,
   generateScript,
   getLatestScript,
   saveDraftScript,
+  publishScript,
   type GeneratedScriptOut,
   type ScriptFormat,
 } from "../../../lib/api";
@@ -276,6 +280,18 @@ export default function ScriptStudioPage() {
     }
   };
 
+  const handlePublish = async () => {
+    if (!generatedScript || !userId || !authToken) return;
+    try {
+      const response = await publishScript(generatedScript.id, { is_published: true }, { userId, authToken });
+      setGeneratedScript(response.script);
+      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
+      setStatusMessage("Script marked as published! Now tracking performance.");
+    } catch (error) {
+      setStatusMessage(error instanceof ApiError ? error.message : "Failed to publish script. Try again.");
+    }
+  };
+
   if (!effectiveIdea && !generatedScript) {
     return (
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
@@ -371,6 +387,9 @@ export default function ScriptStudioPage() {
             hookMatch={generatedScript?.hook_match_score ?? 0}
             strategicAlignment={generatedScript?.strategic_alignment_score ?? 0}
           />
+          <VoiceIntelligencePanel script={generatedScript} />
+          <AudienceResonancePanel script={generatedScript} />
+          <PerformanceReviewPanel script={generatedScript} />
           <ScriptControls
             isGenerating={isGenerating}
             isViralMode={isViralMode}
@@ -389,6 +408,8 @@ export default function ScriptStudioPage() {
             }}
             onSaveDraft={() => void handleSaveDraft()}
             onExport={() => void handleExport()}
+            onPublish={generatedScript ? () => void handlePublish() : undefined}
+            isPublished={generatedScript?.is_published ?? false}
           />
           <CreatorNotesPanel note={generatedScript?.creator_notes.join(" ") ?? "Generate a script to receive personalized creator notes."} />
           {generatedScript ? (

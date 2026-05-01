@@ -56,32 +56,25 @@ export function DashboardTopbar() {
             {isProfileIncomplete ? (
               <button
                 type="button"
-                disabled
-                aria-disabled
-                className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-slate-200 transition disabled:cursor-default disabled:opacity-80"
+                onClick={() => router.push("/dashboard/settings")}
+                className="rounded-full border border-amber-300/30 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-100 transition hover:bg-amber-400/20"
               >
-                Profile incomplete
+                Complete profile →
               </button>
             ) : null}
             <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-100">
               {getVoiceConfidenceLabel(dnaConfidenceScore)}
             </span>
           </div>
-          {isProfileIncomplete ? (
-            <p className="mt-2 text-xs text-slate-400">Complete your creator profile for sharper strategy.</p>
-          ) : null}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="rounded-xl border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-slate-400">
-            Search scripts, opportunities, and DNA signals...
-          </div>
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            disabled
+            onClick={() => router.push("/dashboard/settings")}
             className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10"
           >
-            Notifications
+            Settings
           </button>
           <button
             type="button"

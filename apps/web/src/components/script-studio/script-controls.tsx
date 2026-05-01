@@ -8,6 +8,8 @@ type ScriptControlsProps = {
   onToggleAuthorityMode: () => void;
   onSaveDraft: () => void;
   onExport: () => void;
+  onPublish?: () => void;
+  isPublished?: boolean;
 };
 
 export function ScriptControls({
@@ -20,6 +22,8 @@ export function ScriptControls({
   onToggleAuthorityMode,
   onSaveDraft,
   onExport,
+  onPublish,
+  isPublished,
 }: ScriptControlsProps) {
   return (
     <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
@@ -77,6 +81,20 @@ export function ScriptControls({
         >
           Export
         </button>
+        {onPublish && (
+          <button
+            type="button"
+            onClick={onPublish}
+            disabled={isPublished}
+            className={`col-span-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+              isPublished
+                ? "border-emerald-300/40 bg-emerald-400/10 text-emerald-100 opacity-60 cursor-not-allowed"
+                : "border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+            }`}
+          >
+            {isPublished ? "Published & Tracking Performance" : "Publish & Track Performance"}
+          </button>
+        )}
       </div>
     </section>
   );
