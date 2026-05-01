@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 
 import { getSupabaseBrowserClient } from "../supabase/client";
+import { clearContinuityForUser, clearLegacyContinuityKeys } from "../continuity/storage";
 
 type AuthContextValue = {
   user: User | null;
@@ -50,6 +51,7 @@ export function UserContextProvider({ children }: { children: ReactNode }) {
       const {
         data: { subscription },
       } = getSupabaseBrowserClient().auth.onAuthStateChange((_event, nextSession) => {
+        setAuthError(null);
         setSession(nextSession);
         setUser(nextSession?.user ?? null);
         setIsLoading(false);
@@ -73,11 +75,18 @@ export function UserContextProvider({ children }: { children: ReactNode }) {
       isLoading,
       authError,
       signOut: async () => {
+        const userId = user?.id;
         const supabase = getSupabaseBrowserClient();
         const { error } = await supabase.auth.signOut();
         if (error) {
           throw new Error(error.message);
         }
+
+        // Shared device safety: remove continuity state for the signed-out user.
+        if (userId) {
+          clearContinuityForUser(userId);
+        }
+        clearLegacyContinuityKeys();
       },
     }),
     [authError, isLoading, session, user],

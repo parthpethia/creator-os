@@ -9,11 +9,16 @@ import { UploadQueue } from "../../../components/upload/upload-queue";
 import type { ContentStyle, UploadItem } from "../../../components/upload/upload-types";
 import { ApiError, analyzeCreatorDNA, uploadScripts } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
+import {
+  getContinuityJson,
+  setContinuityJson,
+  setContinuityString,
+} from "../../../lib/continuity/storage";
 
-const UI_STATE_KEY = "creatoros-upload-ui-state";
-const UPLOAD_STATE_KEY = "creatoros-upload-onboarding";
-const DNA_READY_KEY = "creatoros-dna-ready";
-const DNA_PROFILE_KEY = "creatoros-dna-profile";
+const UI_STATE_KEY = "upload-ui-state";
+const UPLOAD_STATE_KEY = "upload-onboarding";
+const DNA_READY_KEY = "dna-ready";
+const DNA_PROFILE_KEY = "dna-profile";
 
 type PersistedUiState = {
   contentStyle: ContentStyle;
@@ -38,34 +43,35 @@ export default function UploadScriptsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [dnaErrorMessage, setDnaErrorMessage] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
 
   useEffect(() => {
-    const raw = window.localStorage.getItem(UI_STATE_KEY);
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw) as PersistedUiState;
-      setContentStyle(parsed.contentStyle ?? "mixed");
-    } catch {
-      window.localStorage.removeItem(UI_STATE_KEY);
+    if (isLoading) return;
+    if (!userId) return;
+    if (hydratedUserId === userId) return;
+    setHydratedUserId(userId);
+
+    const uiState = getContinuityJson<PersistedUiState>(userId, UI_STATE_KEY);
+    if (uiState?.contentStyle) {
+      setContentStyle(uiState.contentStyle);
     }
 
-    const rawUploadState = window.localStorage.getItem(UPLOAD_STATE_KEY);
-    if (rawUploadState) {
-      try {
-        const parsed = JSON.parse(rawUploadState) as { items?: Array<{ id: string }>; confirmed_script_count?: number };
-        setConfirmedScriptCount(parsed.confirmed_script_count ?? parsed.items?.length ?? 0);
-      } catch {
-        window.localStorage.removeItem(UPLOAD_STATE_KEY);
-      }
+    const uploadState = getContinuityJson<{ items?: Array<{ id: string }>; confirmed_script_count?: number }>(
+      userId,
+      UPLOAD_STATE_KEY,
+    );
+    if (uploadState) {
+      setConfirmedScriptCount(uploadState.confirmed_script_count ?? uploadState.items?.length ?? 0);
     }
-  }, []);
+  }, [hydratedUserId, isLoading, userId]);
 
   useEffect(() => {
+    if (!userId) return;
     const payload: PersistedUiState = { contentStyle };
-    window.localStorage.setItem(UI_STATE_KEY, JSON.stringify(payload));
-  }, [contentStyle]);
+    setContinuityJson(userId, UI_STATE_KEY, payload);
+  }, [contentStyle, userId]);
 
   const scriptCount = confirmedScriptCount;
   const confidenceLabel = getConfidenceLabel(scriptCount);
@@ -73,6 +79,9 @@ export default function UploadScriptsPage() {
   const hasUploads = scriptCount > 0;
   const readyCount = items.filter((item) => item.status === "ready").length;
   const failedCount = items.filter((item) => item.status === "queued").length;
+  const preparingCount = items.filter((item) => item.status === "preparing").length;
+  const blockedCount = items.filter((item) => item.status === "blocked").length;
+  const unsupportedCount = items.filter((item) => item.status === "unsupported").length;
   const uploadingCount = items.filter((item) => item.status === "uploading").length;
 
   const summaryTone = useMemo(() => {
@@ -92,14 +101,12 @@ export default function UploadScriptsPage() {
   };
 
   const persistUploadState = (nextConfirmedCount: number, readyItems: UploadItem[]) => {
-    window.localStorage.setItem(
-      UPLOAD_STATE_KEY,
-      JSON.stringify({
-        confirmed_script_count: nextConfirmedCount,
-        items: readyItems.map((item) => ({ id: item.serverId ?? item.id })),
-        contentStyle,
-      }),
-    );
+    if (!userId) return;
+    setContinuityJson(userId, UPLOAD_STATE_KEY, {
+      confirmed_script_count: nextConfirmedCount,
+      items: readyItems.map((item) => ({ id: item.serverId ?? item.id })),
+      contentStyle,
+    });
   };
 
   const syncUploadedItems = (queueIds: string[], serverIds: string[]) => {
@@ -124,13 +131,28 @@ export default function UploadScriptsPage() {
 
   const uploadQueueItems = async (queuedItems: UploadItem[]) => {
     if (!userId || !authToken || queuedItems.length === 0) return;
-    setErrorMessage(null);
+
+    const supportedItems = queuedItems.filter((item) => Boolean(item.rawText?.trim()));
+    const missingTextItems = queuedItems.filter((item) => !item.rawText?.trim());
+
+    if (missingTextItems.length > 0) {
+      setItems((current) =>
+        current.map((entry) =>
+          missingTextItems.some((bad) => bad.id === entry.id) ? { ...entry, status: "queued" as const } : entry,
+        ),
+      );
+      setErrorMessage("Beta currently supports manual paste and .txt uploads only. Please re-add scripts as text.");
+      if (supportedItems.length === 0) return;
+    } else {
+      setErrorMessage(null);
+    }
+
     setDnaErrorMessage(null);
     setIsUploading(true);
     try {
       const response = await uploadScripts(
         {
-          scripts: queuedItems.map((item) => ({
+          scripts: supportedItems.map((item) => ({
             source_type: item.source,
             file_name: item.source === "file" ? item.name : undefined,
             file_type: item.fileType ?? null,
@@ -142,29 +164,99 @@ export default function UploadScriptsPage() {
       );
 
       syncUploadedItems(
-        queuedItems.map((item) => item.id),
+        supportedItems.map((item) => item.id),
         response.scripts.map((script) => script.id),
       );
     } catch (error) {
-      markItemsAsQueued(queuedItems.map((item) => item.id));
+      markItemsAsQueued(supportedItems.map((item) => item.id));
       setErrorMessage(error instanceof ApiError ? error.message : "Upload failed. Please try again.");
     } finally {
       setIsUploading(false);
     }
   };
 
+  type FileKind = "txt" | "pdf" | "docx" | "unsupported";
+
+  const classifyFile = (file: File): FileKind => {
+    const name = file.name.toLowerCase();
+    if (name.endsWith(".txt") || file.type === "text/plain") return "txt";
+    if (name.endsWith(".pdf") || file.type === "application/pdf") return "pdf";
+    if (
+      name.endsWith(".docx") ||
+      file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ) {
+      return "docx";
+    }
+    return "unsupported";
+  };
+
   const handleFileSelect = async (files: FileList) => {
     if (!userId) return;
 
-    const nextItems: UploadItem[] = Array.from(files).map((file) => ({
-      id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      name: file.name,
-      status: "uploading",
-      source: "file",
-      fileType: file.type || file.name.split(".").pop() || null,
-    }));
+    const selectedFiles = Array.from(files);
+    const createdAt = Date.now();
+
+    const nextItems: UploadItem[] = selectedFiles.map((file) => {
+      const kind = classifyFile(file);
+      return {
+        id: `${file.name}-${createdAt}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        status:
+          kind === "txt" ? "preparing" : kind === "pdf" || kind === "docx" ? "blocked" : "unsupported",
+        source: "file",
+        fileType: file.type || file.name.split(".").pop() || null,
+        rawText: null,
+      };
+    });
+
     addQueuedItems(nextItems);
-    await uploadQueueItems(nextItems);
+
+    if (nextItems.some((item) => item.status === "blocked")) {
+      setErrorMessage(".pdf and .docx ingestion is coming soon for beta. For now, please upload .txt or paste scripts.");
+    } else if (nextItems.some((item) => item.status === "unsupported")) {
+      setErrorMessage("Unsupported file type. Beta supports .txt uploads and manual paste.");
+    }
+
+    const txtPairs = selectedFiles
+      .map((file, idx) => ({ file, item: nextItems[idx] }))
+      .filter(({ file }) => classifyFile(file) === "txt");
+
+    if (txtPairs.length === 0) return;
+
+    const itemsToUpload: UploadItem[] = [];
+    for (const { file, item } of txtPairs) {
+      try {
+        const rawText = await file.text();
+        const trimmed = rawText.trim();
+        if (!trimmed) {
+          setItems((current) =>
+            current.map((entry) =>
+              entry.id === item.id ? { ...entry, status: "queued" as const } : entry,
+            ),
+          );
+          setErrorMessage("One of your .txt files was empty. Please upload a script with text content.");
+          continue;
+        }
+
+        const readyItem: UploadItem = { ...item, status: "uploading", rawText: trimmed };
+        itemsToUpload.push(readyItem);
+
+        setItems((current) =>
+          current.map((entry) =>
+            entry.id === item.id ? { ...entry, status: "uploading" as const, rawText: trimmed } : entry,
+          ),
+        );
+      } catch {
+        setItems((current) =>
+          current.map((entry) =>
+            entry.id === item.id ? { ...entry, status: "queued" as const } : entry,
+          ),
+        );
+        setErrorMessage("Could not read a .txt file in your browser. Please retry or paste the script manually.");
+      }
+    }
+
+    await uploadQueueItems(itemsToUpload);
   };
 
   const handlePasteScript = async (scriptText: string) => {
@@ -183,6 +275,10 @@ export default function UploadScriptsPage() {
 
   const handleRetryItem = async (item: UploadItem) => {
     if (item.status !== "queued") return;
+    if (item.source === "file" && !item.rawText?.trim()) {
+      setErrorMessage("To retry a file upload, please re-select the .txt file so CreatorOS can re-read it.");
+      return;
+    }
     setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "uploading" } : entry)));
     await uploadQueueItems([{ ...item, status: "uploading" }]);
   };
@@ -196,16 +292,13 @@ export default function UploadScriptsPage() {
         { refresh: true },
         { userId, authToken },
       );
-      window.localStorage.setItem(DNA_READY_KEY, "true");
-      window.localStorage.setItem(DNA_PROFILE_KEY, JSON.stringify(response.profile));
-      window.localStorage.setItem(
-        UPLOAD_STATE_KEY,
-        JSON.stringify({
-          confirmed_script_count: response.based_on_script_count,
-          items: items.filter((item) => item.status === "ready").map((item) => ({ id: item.serverId ?? item.id })),
-          contentStyle,
-        }),
-      );
+      setContinuityString(userId, DNA_READY_KEY, "true");
+      setContinuityJson(userId, DNA_PROFILE_KEY, response.profile);
+      setContinuityJson(userId, UPLOAD_STATE_KEY, {
+        confirmed_script_count: response.based_on_script_count,
+        items: items.filter((item) => item.status === "ready").map((item) => ({ id: item.serverId ?? item.id })),
+        contentStyle,
+      });
       router.push("/dashboard/creator-dna");
     } catch (error) {
       setDnaErrorMessage(
@@ -247,12 +340,16 @@ export default function UploadScriptsPage() {
         <div className="mt-4 rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
           <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Processing Trust Layer</p>
           <p className="mt-1 text-sm text-slate-200">
-            Uploads are securely sent to CreatorOS backend and confirmed before they count toward DNA analysis.
+            For beta, CreatorOS reads .txt scripts in your browser and securely sends the text to the backend for confirmation.
           </p>
+          <p className="mt-2 text-xs text-slate-400">.pdf and .docx ingestion is coming soon. Use .txt or paste for now.</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
             <span>Uploading: {uploadingCount}</span>
+            {preparingCount ? <span>Preparing: {preparingCount}</span> : null}
             <span>Confirmed: {readyCount}</span>
-            <span>Needs retry: {failedCount}</span>
+            {failedCount ? <span>Needs retry: {failedCount}</span> : null}
+            {blockedCount ? <span>Coming soon: {blockedCount}</span> : null}
+            {unsupportedCount ? <span>Unsupported: {unsupportedCount}</span> : null}
             {lastSyncedAt ? <span>Last sync: {lastSyncedAt}</span> : null}
           </div>
         </div>
@@ -266,7 +363,7 @@ export default function UploadScriptsPage() {
             <section className="rounded-xl border border-rose-300/30 bg-rose-400/10 p-4">
               <p className="text-sm text-rose-100">{errorMessage}</p>
               <p className="mt-1 text-xs text-rose-100/90">
-                Failed items stay in your queue so you can retry without losing progress.
+                Items stay in your queue so you can see what happened.
               </p>
             </section>
           ) : null}

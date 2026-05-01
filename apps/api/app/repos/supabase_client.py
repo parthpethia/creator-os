@@ -19,7 +19,10 @@ class SupabaseRepoClient:
     def from_settings(cls) -> "SupabaseRepoClient":
         settings = get_settings()
         if not settings.supabase_url or not settings.supabase_service_role_key:
-            raise RepositoryError("Supabase persistence is not configured. Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.")
+            raise RepositoryError(
+                "Supabase persistence is not configured. Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY. "
+                "For local dev, copy apps/api/.env.example to apps/api/.env and fill in your Supabase project values."
+            )
         return cls(
             client=create_client(
                 settings.supabase_url,

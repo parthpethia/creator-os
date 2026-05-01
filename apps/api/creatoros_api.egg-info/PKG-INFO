@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: creatoros-api
+Version: 0.1.0
+Summary: CreatorOS FastAPI backend
+Requires-Python: >=3.11
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn>=0.34.0
+Requires-Dist: pydantic>=2.10.0
+Requires-Dist: PyJWT>=2.10.1
+Requires-Dist: supabase>=2.15.0

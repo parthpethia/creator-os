@@ -1,5 +1,26 @@
 from functools import lru_cache
 from os import getenv
+from pathlib import Path
+
+
+def _load_dotenv_if_present() -> None:
+    """Load environment variables from apps/api/.env if it exists.
+
+    This keeps local development ergonomic without impacting production,
+    where env vars should be injected by the runtime.
+    """
+
+    try:
+        from dotenv import load_dotenv  # type: ignore
+    except Exception:
+        return
+
+    dotenv_path = Path(__file__).resolve().parents[2] / ".env"
+    if dotenv_path.exists():
+        load_dotenv(dotenv_path=dotenv_path, override=False)
+
+
+_load_dotenv_if_present()
 
 
 class Settings:

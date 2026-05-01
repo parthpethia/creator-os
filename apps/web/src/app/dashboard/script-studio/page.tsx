@@ -21,9 +21,14 @@ import {
   type ScriptFormat,
 } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
+import {
+  getContinuityJson,
+  removeContinuityKey,
+  setContinuityJson,
+} from "../../../lib/continuity/storage";
 
-const IDEA_KEY = "creatoros-selected-idea";
-const GENERATED_SCRIPT_KEY = "creatoros-generated-script";
+const IDEA_KEY = "selected-idea";
+const GENERATED_SCRIPT_KEY = "generated-script";
 
 const formatTemplates: Record<IdeaFormat, ScriptSections[]> = {
   "Short-form": [
@@ -49,7 +54,7 @@ const formatTemplates: Record<IdeaFormat, ScriptSections[]> = {
 
 export default function ScriptStudioPage() {
   const router = useRouter();
-  const { user, session } = useUserContext();
+  const { user, session, isLoading } = useUserContext();
   const [idea, setIdea] = useState<ScriptIdeaContext | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<IdeaFormat>("Short-form");
   const [generatedScript, setGeneratedScript] = useState<GeneratedScriptOut | null>(null);
@@ -58,6 +63,7 @@ export default function ScriptStudioPage() {
   const [isAuthorityMode, setIsAuthorityMode] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
 
@@ -70,40 +76,40 @@ export default function ScriptStudioPage() {
 
   useEffect(() => {
     const hydrate = async () => {
-      const raw = window.localStorage.getItem(IDEA_KEY);
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as ScriptIdeaContext;
-          if (parsed?.id) {
-            setIdea(parsed);
-            setSelectedFormat(parsed.format);
-          } else {
-            window.localStorage.removeItem(IDEA_KEY);
-          }
-        } catch {
-          window.localStorage.removeItem(IDEA_KEY);
-        }
+      if (isLoading) return;
+      if (!userId) return;
+      if (hydratedUserId === userId) return;
+
+      // Reset state when user changes so nothing from a prior account flashes.
+      setIdea(null);
+      setGeneratedScript(null);
+      setErrorMessage(null);
+      setStatusMessage(null);
+      setIsGenerating(false);
+      setHydratedUserId(userId);
+
+      const cachedIdea = getContinuityJson<ScriptIdeaContext>(userId, IDEA_KEY);
+      if (cachedIdea?.id) {
+        setIdea(cachedIdea);
+        setSelectedFormat(cachedIdea.format);
+      } else {
+        removeContinuityKey(userId, IDEA_KEY);
       }
 
-      const rawGenerated = window.localStorage.getItem(GENERATED_SCRIPT_KEY);
-      if (rawGenerated) {
-        try {
-          const parsed = JSON.parse(rawGenerated) as GeneratedScriptOut;
-          setGeneratedScript(parsed);
-          setSelectedFormat(formatFromApi(parsed.selected_format));
-          return;
-        } catch {
-          window.localStorage.removeItem(GENERATED_SCRIPT_KEY);
-        }
+      const cachedGenerated = getContinuityJson<GeneratedScriptOut>(userId, GENERATED_SCRIPT_KEY);
+      if (cachedGenerated?.id) {
+        setGeneratedScript(cachedGenerated);
+        setSelectedFormat(formatFromApi(cachedGenerated.selected_format));
+        return;
       }
 
-      if (!userId || !authToken) return;
+      if (!authToken) return;
       try {
         const latest = await getLatestScript({ userId, authToken });
         if (!latest.script) return;
         setGeneratedScript(latest.script);
         setSelectedFormat(formatFromApi(latest.script.selected_format));
-        window.localStorage.setItem(GENERATED_SCRIPT_KEY, JSON.stringify(latest.script));
+        setContinuityJson(userId, GENERATED_SCRIPT_KEY, latest.script);
 
         if (!idea) {
           setIdea({
@@ -121,7 +127,7 @@ export default function ScriptStudioPage() {
     };
 
     void hydrate();
-  }, [authToken, userId]);
+  }, [authToken, hydratedUserId, isLoading, userId]);
 
   useEffect(() => {
     if (!idea && !generatedScript) {
@@ -219,7 +225,7 @@ export default function ScriptStudioPage() {
         { userId, authToken },
       );
       setGeneratedScript(response.script);
-      window.localStorage.setItem(GENERATED_SCRIPT_KEY, JSON.stringify(response.script));
+      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : "Script generation failed. Please retry.");
       setGeneratedScript(null);
@@ -236,7 +242,7 @@ export default function ScriptStudioPage() {
         { userId, authToken },
       );
       setGeneratedScript(response.script);
-      window.localStorage.setItem(GENERATED_SCRIPT_KEY, JSON.stringify(response.script));
+      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
       setStatusMessage("Draft saved across sessions.");
     } catch (error) {
       setStatusMessage(error instanceof ApiError ? error.message : "Draft save failed. Try again.");

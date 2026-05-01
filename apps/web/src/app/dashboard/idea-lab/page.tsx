@@ -16,11 +16,18 @@ import {
   type IdeasGenerateResponse,
 } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
+import {
+  getContinuityJson,
+  getContinuityString,
+  setContinuityJson,
+  setContinuityString,
+} from "../../../lib/continuity/storage";
 
-const DNA_READY_KEY = "creatoros-dna-ready";
-const UPLOAD_KEY = "creatoros-upload-onboarding";
-const DNA_PROFILE_KEY = "creatoros-dna-profile";
-const IDEAS_CACHE_KEY = "creatoros-generated-ideas";
+const DNA_READY_KEY = "dna-ready";
+const UPLOAD_KEY = "upload-onboarding";
+const DNA_PROFILE_KEY = "dna-profile";
+const IDEAS_CACHE_KEY = "generated-ideas";
+const SELECTED_IDEA_KEY = "selected-idea";
 
 type UploadState = {
   contentStyle?: "short-form" | "long-form" | "mixed";
@@ -84,8 +91,10 @@ function mapIdeaResponseToItem(response: IdeasGenerateResponse): CachedIdeas {
 
 export default function IdeaLabPage() {
   const router = useRouter();
-  const { user, session } = useUserContext();
+  const { user, session, isLoading } = useUserContext();
   const [ready, setReady] = useState<boolean | null>(null);
+  const [dnaRestoreChecked, setDnaRestoreChecked] = useState(false);
+  const [dnaRestoreError, setDnaRestoreError] = useState<string | null>(null);
   const [profile, setProfile] = useState<CreatorProfileOut | null>(null);
   const [contentStyle, setContentStyle] = useState<string>("mixed");
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
@@ -96,66 +105,82 @@ export default function IdeaLabPage() {
   const [categoryFilter, setCategoryFilter] = useState<IdeaCategory | "All">("All");
   const [goalFilter, setGoalFilter] = useState<IdeaGoal | "All">("All");
   const [didRestoreIdeas, setDidRestoreIdeas] = useState(false);
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
 
   useEffect(() => {
     const hydrate = async () => {
-      const dnaReady = window.localStorage.getItem(DNA_READY_KEY) === "true";
-      setReady(dnaReady);
+      if (isLoading) return;
+      if (!userId) return;
+      if (hydratedUserId === userId) return;
 
-      const rawUpload = window.localStorage.getItem(UPLOAD_KEY);
-      if (rawUpload) {
-        try {
-          const parsed = JSON.parse(rawUpload) as UploadState;
-          if (parsed.contentStyle) setContentStyle(parsed.contentStyle);
-        } catch {
-          // keep default
-        }
-      }
+      // Reset state when user changes (prevents any in-memory leakage).
+      setIdeas([]);
+      setBestNextMove(null);
+      setErrorMessage(null);
+      setDidRestoreIdeas(false);
+      setIsGenerating(true);
+      setReady(null);
+      setProfile(null);
+      setContentStyle("mixed");
+      setDnaRestoreChecked(false);
+      setDnaRestoreError(null);
 
-      const rawProfile = window.localStorage.getItem(DNA_PROFILE_KEY);
-      if (rawProfile) {
-        try {
-          const parsed = JSON.parse(rawProfile) as CreatorProfileOut;
-          setProfile(parsed);
-        } catch {
-          setProfile(null);
-        }
-      } else if (userId && authToken) {
+      setHydratedUserId(userId);
+
+      // DNA gate: local continuity may be empty on fresh devices.
+      // Only set ready=false after a backend check confirms no DNA exists.
+      const dnaReadyLocal = getContinuityString(userId, DNA_READY_KEY) === "true";
+
+      const uploadState = getContinuityJson<UploadState>(userId, UPLOAD_KEY);
+      if (uploadState?.contentStyle) setContentStyle(uploadState.contentStyle);
+
+      const cachedProfile = getContinuityJson<CreatorProfileOut>(userId, DNA_PROFILE_KEY);
+      if (cachedProfile) {
+        setProfile(cachedProfile);
+        setContinuityString(userId, DNA_READY_KEY, "true");
+        setReady(true);
+        setDnaRestoreChecked(true);
+      } else if (authToken) {
         try {
           const latestDna = await getLatestDNA({ userId, authToken });
           if (latestDna.profile) {
             setProfile(latestDna.profile);
             setReady(true);
-            window.localStorage.setItem(DNA_PROFILE_KEY, JSON.stringify(latestDna.profile));
-            window.localStorage.setItem(DNA_READY_KEY, "true");
+            setContinuityJson(userId, DNA_PROFILE_KEY, latestDna.profile);
+            setContinuityString(userId, DNA_READY_KEY, "true");
+            setDnaRestoreChecked(true);
+          } else {
+            setReady(false);
+            setDnaRestoreChecked(true);
           }
         } catch {
-          // Keep graceful local-first behavior.
+          // Restore failed (network/backend). Don't redirect-loop on unknown state.
+          setDnaRestoreError("Unable to restore Creator DNA right now.");
+          setReady(dnaReadyLocal ? true : null);
+          setDnaRestoreChecked(true);
         }
+      } else {
+        setReady(dnaReadyLocal ? true : null);
+        setDnaRestoreChecked(true);
       }
 
-      const rawIdeasCache = window.localStorage.getItem(IDEAS_CACHE_KEY);
-      if (rawIdeasCache) {
-        try {
-          const parsed = JSON.parse(rawIdeasCache) as CachedIdeas;
-          setIdeas(parsed.ideas ?? []);
-          setBestNextMove(parsed.bestNextMove ?? null);
-          setDidRestoreIdeas(true);
-          return;
-        } catch {
-          window.localStorage.removeItem(IDEAS_CACHE_KEY);
-        }
+      const cachedIdeas = getContinuityJson<CachedIdeas>(userId, IDEAS_CACHE_KEY);
+      if (cachedIdeas) {
+        setIdeas(cachedIdeas.ideas ?? []);
+        setBestNextMove(cachedIdeas.bestNextMove ?? null);
+        setDidRestoreIdeas(true);
+        return;
       }
 
-      if (userId && authToken) {
+      if (authToken) {
         try {
           const latestIdeas = await getLatestIdeas({ userId, authToken });
           const mapped = mapIdeaResponseToItem(latestIdeas);
           setIdeas(mapped.ideas);
           setBestNextMove(mapped.bestNextMove);
-          window.localStorage.setItem(IDEAS_CACHE_KEY, JSON.stringify(mapped));
+          setContinuityJson(userId, IDEAS_CACHE_KEY, mapped);
           setDidRestoreIdeas(true);
           return;
         } catch {
@@ -166,7 +191,7 @@ export default function IdeaLabPage() {
     };
 
     void hydrate();
-  }, [authToken, userId]);
+  }, [authToken, hydratedUserId, isLoading, userId]);
 
   const runGeneration = async () => {
     if (!userId || !authToken || !profile) return;
@@ -185,7 +210,7 @@ export default function IdeaLabPage() {
       const mapped = mapIdeaResponseToItem(response);
       setIdeas(mapped.ideas);
       setBestNextMove(mapped.bestNextMove);
-      window.localStorage.setItem(IDEAS_CACHE_KEY, JSON.stringify(mapped));
+      setContinuityJson(userId, IDEAS_CACHE_KEY, mapped);
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : "Failed to generate ideas. Please retry.");
       setIdeas([]);
@@ -196,7 +221,7 @@ export default function IdeaLabPage() {
   };
 
   useEffect(() => {
-    if (ready === false) {
+    if (ready === false && dnaRestoreChecked) {
       const timer = window.setTimeout(() => {
         router.replace("/dashboard/creator-dna");
       }, 900);
@@ -224,6 +249,33 @@ export default function IdeaLabPage() {
   const avgStrategicValue = filteredIdeas.length
     ? Math.round(filteredIdeas.reduce((sum, idea) => sum + idea.strategicValue, 0) / filteredIdeas.length)
     : 0;
+
+  if (dnaRestoreError) {
+    return (
+      <section className="rounded-2xl border border-rose-300/30 bg-rose-400/10 p-6 md:p-8">
+        <h1 className="text-2xl font-semibold text-white md:text-3xl">Continuity sync issue</h1>
+        <p className="mt-3 text-sm text-rose-100 md:text-base">{dnaRestoreError}</p>
+        <p className="mt-2 text-xs text-slate-200">
+          Your CreatorOS identity is safe. Retry, or jump to Creator DNA to restore again.
+        </p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
+          >
+            Retry Sync
+          </button>
+          <Link
+            href="/dashboard/creator-dna"
+            className="inline-flex rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
+          >
+            Open Creator DNA
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   if (ready === null || (isGenerating && !ideas.length)) {
     return (
@@ -325,7 +377,9 @@ export default function IdeaLabPage() {
             <Link
               href="/dashboard/script-studio"
               onClick={() => {
-                window.localStorage.setItem("creatoros-selected-idea", JSON.stringify(bestNextMove));
+                if (userId) {
+                  setContinuityJson(userId, SELECTED_IDEA_KEY, bestNextMove);
+                }
               }}
               className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
             >

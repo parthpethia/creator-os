@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 
 import { ApiError, getLatestDNA, getLatestIdeas, getLatestScript, type IdeaOut } from "../../lib/api";
 import { useUserContext } from "../../lib/auth/user-context";
+import { setContinuityJson, setContinuityString } from "../../lib/continuity/storage";
+import { useCreatorProfile } from "../../lib/users/use-creator-profile";
 
 const quickActions = [
   {
@@ -38,6 +40,7 @@ const progressItems = [
 
 export default function DashboardHomePage() {
   const { user, session } = useUserContext();
+  const { profile, isLoading: isProfileLoading } = useCreatorProfile();
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dnaConfidence, setDnaConfidence] = useState<number | null>(null);
@@ -62,6 +65,10 @@ export default function DashboardHomePage() {
           getLatestScript({ userId, authToken }),
         ]);
         setDnaConfidence(dna.profile?.confidence_score ?? null);
+        if (dna.profile) {
+          setContinuityJson(userId, "dna-profile", dna.profile);
+          setContinuityString(userId, "dna-ready", "true");
+        }
         setBestNextMove(ideas.best_next_move ?? null);
         setLatestScriptTitle(script.script?.title ?? null);
       } catch (error) {
@@ -104,8 +111,19 @@ export default function DashboardHomePage() {
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
         <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Dashboard Home</p>
         <h1 className="mt-3 text-2xl font-semibold text-white md:text-3xl">
-          Welcome to your Creator Operating System
+          {isProfileLoading
+            ? "Welcome back"
+            : profile?.displayName
+              ? `Welcome back, ${profile.displayName}`
+              : "Welcome back"}
         </h1>
+        {profile?.platformLabel || profile?.nicheLabel ? (
+          <p className="mt-2 text-sm text-slate-400">
+            {profile.platformLabel ? `Primary platform: ${profile.platformLabel}` : null}
+            {profile.platformLabel && profile.nicheLabel ? " · " : null}
+            {profile.nicheLabel ? `Primary niche: ${profile.nicheLabel}` : null}
+          </p>
+        ) : null}
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300 md:text-base">
           This is your creator intelligence command center. Build momentum by training your voice,
           identifying better opportunities, and shipping scripts with strategic clarity.

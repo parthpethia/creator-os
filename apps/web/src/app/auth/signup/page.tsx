@@ -9,6 +9,13 @@ import { AuthInput } from "../../../components/auth/auth-input";
 import { AuthSelect } from "../../../components/auth/auth-select";
 import { AuthShell } from "../../../components/auth/auth-shell";
 import { getSupabaseBrowserClient } from "../../../lib/supabase/client";
+import { upsertPublicUserProfile } from "../../../lib/users/profile";
+
+type OnboardingProfileDraft = {
+  name: string;
+  platform: string;
+  niche: string;
+};
 
 const platformOptions = [
   { value: "youtube", label: "YouTube" },
@@ -31,24 +38,128 @@ export default function SignupPage() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<OnboardingProfileDraft | null>(null);
+  const [requiresEmailConfirmation, setRequiresEmailConfirmation] = useState(false);
+  const [createdEmail, setCreatedEmail] = useState<string | null>(null);
 
   const handleSignup = async (formData: FormData) => {
     const email = String(formData.get("email") ?? "");
     const password = String(formData.get("password") ?? "");
+    const name = String(formData.get("name") ?? "");
+    const platform = String(formData.get("platform") ?? "");
+    const niche = String(formData.get("niche") ?? "");
+
     setErrorMessage(null);
+    setProfileSaveError(null);
+    setRequiresEmailConfirmation(false);
     setIsSubmitting(true);
+
+    if (!email || !password) {
+      setIsSubmitting(false);
+      setErrorMessage("Email and password are required.");
+      return;
+    }
+
+    if (!name || !platform || !niche) {
+      setIsSubmitting(false);
+      setErrorMessage("Please enter your name and select a platform + niche.");
+      return;
+    }
+
+    const draft = { name, platform, niche } satisfies OnboardingProfileDraft;
+    setPendingDraft(draft);
+
     const supabase = getSupabaseBrowserClient();
-    const { error } = await supabase.auth.signUp({ email, password });
+
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          display_name: name,
+          primary_platform: platform,
+          primary_niche: niche,
+        },
+      },
+    });
+
     setIsSubmitting(false);
     if (error) {
       setErrorMessage(error.message);
       return;
     }
-    router.push("/dashboard");
+
+    const createdUser = data.user;
+    if (!createdUser) {
+      setErrorMessage("Signup succeeded, but no user was returned.");
+      return;
+    }
+
+    if (!data.session) {
+      setRequiresEmailConfirmation(true);
+      setCreatedEmail(email);
+      return;
+    }
+
+    try {
+      await upsertPublicUserProfile({
+        supabase,
+        userId: createdUser.id,
+        email,
+        name,
+        platform,
+        niche,
+        mirrorToAuthMetadata: false,
+      });
+      router.push("/dashboard");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to save your creator profile.";
+      setProfileSaveError(message);
+      setCreatedEmail(email);
+    }
+  };
+
+  const handleRetryProfileSave = async () => {
+    if (!pendingDraft || !createdEmail) return;
+    setErrorMessage(null);
+    setProfileSaveError(null);
+    setIsSubmitting(true);
+
+    const supabase = getSupabaseBrowserClient();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      setIsSubmitting(false);
+      setProfileSaveError(userError?.message ?? "You are no longer signed in. Please log in and retry.");
+      return;
+    }
+
+    try {
+      await upsertPublicUserProfile({
+        supabase,
+        userId: user.id,
+        email: createdEmail,
+        name: pendingDraft.name,
+        platform: pendingDraft.platform,
+        niche: pendingDraft.niche,
+        mirrorToAuthMetadata: true,
+      });
+      router.push("/dashboard");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to save your creator profile.";
+      setProfileSaveError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleGoogle = async () => {
     setErrorMessage(null);
+
     const supabase = getSupabaseBrowserClient();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -112,6 +223,37 @@ export default function SignupPage() {
 
         <GoogleButton label="Continue with Google" onClick={() => void handleGoogle()} disabled={isSubmitting} />
       </form>
+
+      {requiresEmailConfirmation ? (
+        <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-center text-xs text-slate-200">
+          Confirm your email to finish signup{createdEmail ? ` (${createdEmail})` : ""}. Once you’re signed in, we’ll
+          finalize your creator profile.
+        </p>
+      ) : null}
+
+      {profileSaveError ? (
+        <div className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-center text-xs text-amber-50">
+          <p className="font-medium">Your account was created, but we couldn’t save your creator profile.</p>
+          <p className="mt-1 text-amber-100/80">{profileSaveError}</p>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <button
+              type="button"
+              onClick={() => void handleRetryProfileSave()}
+              disabled={isSubmitting}
+              className="rounded-xl border border-white/15 bg-slate-900/80 px-4 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-900 disabled:opacity-60"
+            >
+              {isSubmitting ? "Retrying..." : "Retry saving profile"}
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard")}
+              className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-100 transition hover:bg-white/10"
+            >
+              Continue to dashboard
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <p className="mt-4 rounded-xl border border-rose-300/30 bg-rose-400/10 px-4 py-2 text-center text-xs text-rose-100">

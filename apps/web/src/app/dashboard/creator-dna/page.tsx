@@ -9,10 +9,16 @@ import { DnaListBlock } from "../../../components/dna/dna-list-block";
 import { DnaSectionCard } from "../../../components/dna/dna-section-card";
 import { ApiError, getLatestDNA, type CreatorProfileOut } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
+import {
+  getContinuityJson,
+  removeContinuityKey,
+  setContinuityJson,
+  setContinuityString,
+} from "../../../lib/continuity/storage";
 
-const STORAGE_KEY = "creatoros-upload-onboarding";
-const DNA_READY_KEY = "creatoros-dna-ready";
-const DNA_PROFILE_KEY = "creatoros-dna-profile";
+const STORAGE_KEY = "upload-onboarding";
+const DNA_READY_KEY = "dna-ready";
+const DNA_PROFILE_KEY = "dna-profile";
 
 type PersistedUploadState = {
   items?: Array<{ id: string }>;
@@ -38,92 +44,99 @@ function isValidProfile(value: unknown): value is CreatorProfileOut {
 
 export default function CreatorDnaPage() {
   const router = useRouter();
-  const { user, session } = useUserContext();
+  const { user, session, isLoading } = useUserContext();
   const [scriptCount, setScriptCount] = useState<number | null>(null);
   const [profile, setProfile] = useState<CreatorProfileOut | null>(null);
   const [profileState, setProfileState] = useState<"loading" | "ready" | "missing" | "invalid">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
+  const [shouldRedirectToUpload, setShouldRedirectToUpload] = useState(false);
+  const userId = user?.id ?? null;
+  const authToken = session?.access_token ?? null;
 
   useEffect(() => {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      setScriptCount(0);
-      return;
-    }
-    try {
-      const parsed = JSON.parse(raw) as PersistedUploadState;
-      setScriptCount(parsed.confirmed_script_count ?? parsed.items?.length ?? 0);
-    } catch {
-      setScriptCount(0);
+    if (isLoading) return;
+    if (!userId) return;
+    if (hydratedUserId === userId) return;
+    setHydratedUserId(userId);
+
+    // Reset per-user state to prevent any cross-account flash.
+    setProfile(null);
+    setProfileState("loading");
+    setLoadError(null);
+    setShouldRedirectToUpload(false);
+
+    const persistedUpload = getContinuityJson<PersistedUploadState>(userId, STORAGE_KEY);
+    if (persistedUpload) {
+      setScriptCount(persistedUpload.confirmed_script_count ?? persistedUpload.items?.length ?? 0);
+    } else {
+      // Fresh browser/device: local continuity is empty; don't assume 0.
+      setScriptCount(null);
     }
 
     const loadProfile = async () => {
-      const rawProfile = window.localStorage.getItem(DNA_PROFILE_KEY);
-      if (rawProfile) {
-        try {
-          const parsed = JSON.parse(rawProfile) as unknown;
-          if (isValidProfile(parsed)) {
-            setProfile(parsed);
-            setProfileState("ready");
-            return;
-          }
-        } catch {
-          // Continue to backend fallback.
-        }
-      }
+      setLoadError(null);
+      setShouldRedirectToUpload(false);
 
-      if (!user?.id || !session?.access_token) {
-        setProfileState("missing");
+      const cachedProfile = getContinuityJson<unknown>(userId, DNA_PROFILE_KEY);
+      if (cachedProfile && isValidProfile(cachedProfile)) {
+        setProfile(cachedProfile);
+        setContinuityString(userId, DNA_READY_KEY, "true");
+        setProfileState("ready");
         return;
       }
 
+      if (cachedProfile && !isValidProfile(cachedProfile)) {
+        // Prevent stale/invalid local data from blocking a clean backend restore.
+        removeContinuityKey(userId, DNA_PROFILE_KEY);
+        removeContinuityKey(userId, DNA_READY_KEY);
+      }
+
+      if (!authToken) return;
+
       try {
-        const response = await getLatestDNA({ userId: user.id, authToken: session.access_token });
+        const response = await getLatestDNA({ userId, authToken });
         if (!response.profile) {
           setProfileState("missing");
+          // Only auto-redirect after backend confirms no DNA exists.
+          setShouldRedirectToUpload(true);
           return;
         }
         setProfile(response.profile);
-        window.localStorage.setItem(DNA_PROFILE_KEY, JSON.stringify(response.profile));
-        window.localStorage.setItem(DNA_READY_KEY, "true");
+        setContinuityJson(userId, DNA_PROFILE_KEY, response.profile);
+        setContinuityString(userId, DNA_READY_KEY, "true");
         setProfileState("ready");
       } catch (error) {
         setLoadError(error instanceof ApiError ? error.message : "Unable to restore Creator DNA.");
+        // Network/backend error: keep user here (no auto-redirect loops).
         setProfileState("missing");
       }
     };
 
     void loadProfile();
-  }, [session?.access_token, user?.id]);
+  }, [authToken, hydratedUserId, isLoading, userId]);
 
   useEffect(() => {
-    if (scriptCount === 0 && profileState !== "ready") {
-      const timer = window.setTimeout(() => {
-        router.replace("/dashboard/upload-scripts");
-      }, 1100);
-      return () => window.clearTimeout(timer);
-    }
-    if (scriptCount && scriptCount > 0 && profileState === "ready") {
-      window.localStorage.setItem(DNA_READY_KEY, "true");
-    }
-    return undefined;
-  }, [router, scriptCount, profileState]);
+    if (!userId) return undefined;
+    if (!shouldRedirectToUpload) return undefined;
+    const timer = window.setTimeout(() => {
+      router.replace("/dashboard/upload-scripts");
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [router, shouldRedirectToUpload, userId]);
 
-  if (scriptCount === null || profileState === "loading") {
+  if (isLoading) {
     return (
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-sm text-slate-300">Loading Creator DNA analysis from your real script profile...</p>
+        <p className="text-sm text-slate-300">Restoring your CreatorOS session...</p>
       </section>
     );
   }
 
-  if (scriptCount === 0 && profileState !== "ready") {
+  if (profileState === "loading") {
     return (
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <h1 className="text-2xl font-semibold text-white md:text-3xl">Preparing your Creator DNA reveal...</h1>
-        <p className="mt-3 max-w-2xl text-sm text-slate-300 md:text-base">
-          We need script samples before analysis. Redirecting you to Upload Scripts.
-        </p>
+        <p className="text-sm text-slate-300">Loading Creator DNA analysis from your real script profile...</p>
       </section>
     );
   }
@@ -133,8 +146,13 @@ export default function CreatorDnaPage() {
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
         <h1 className="text-2xl font-semibold text-white md:text-3xl">Creator DNA profile not found</h1>
         <p className="mt-3 max-w-2xl text-sm text-slate-300 md:text-base">
-          We found your uploaded scripts, but your DNA profile is not yet available. Run analysis from Upload Scripts to continue.
+          {(scriptCount ?? 0) > 0
+            ? "We restored your script uploads, but your Creator DNA profile is not available yet. Run analysis from Upload Scripts to continue."
+            : "CreatorOS couldn't restore a Creator DNA profile for this account yet. Upload scripts and run DNA analysis to build your identity."}
         </p>
+        {shouldRedirectToUpload ? (
+          <p className="mt-2 text-xs text-slate-400">Redirecting you to Upload Scripts...</p>
+        ) : null}
         {loadError ? <p className="mt-2 text-xs text-rose-200">Restore issue: {loadError}</p> : null}
         <Link
           href="/dashboard/upload-scripts"
@@ -186,7 +204,9 @@ export default function CreatorDnaPage() {
           A strategic breakdown of how you think, write, and influence.
         </p>
         <p className="mt-4 text-sm text-cyan-200">
-          Based on your real uploaded scripts ({Math.max(scriptCount ?? 1, 1)})
+          {scriptCount !== null && scriptCount > 0
+            ? `Based on your real uploaded scripts (${scriptCount})`
+            : "Based on your real uploaded scripts"}
         </p>
         <div className="mt-5 rounded-xl border border-cyan-300/25 bg-cyan-400/10 px-4 py-3">
           <p className="text-xs uppercase tracking-[0.14em] text-cyan-100">Identity Reveal</p>

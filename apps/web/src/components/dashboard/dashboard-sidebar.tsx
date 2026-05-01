@@ -2,13 +2,54 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useMemo } from "react";
 
+import { useUserContext } from "../../lib/auth/user-context";
+import { getContinuityJson, getContinuityString } from "../../lib/continuity/storage";
 import { dashboardNavItems } from "./dashboard-nav";
 
 export function DashboardSidebar() {
   const pathname = usePathname();
+  const { user } = useUserContext();
+  const userId = user?.id ?? null;
 
   const isActive = (href: string) => pathname === href;
+
+  const readiness = useMemo(() => {
+    if (!userId) {
+      return {
+        readyCount: 0,
+        total: 4,
+        nextStep: "Sign in to personalize your dashboard.",
+      };
+    }
+
+    const uploadState = getContinuityJson<{ confirmed_script_count?: unknown }>(userId, "upload-onboarding");
+    const confirmed = uploadState?.confirmed_script_count;
+    const hasUploads = typeof confirmed === "number" ? confirmed > 0 : Boolean(uploadState);
+
+    const dnaReady = getContinuityString(userId, "dna-ready") === "true";
+    const hasIdea = Boolean(getContinuityJson(userId, "selected-idea"));
+    const hasScript = Boolean(getContinuityJson(userId, "generated-script"));
+
+    const readyCount = [hasUploads, dnaReady, hasIdea, hasScript].filter(Boolean).length;
+
+    const nextStep = !hasUploads
+      ? "Upload scripts to start building your continuity."
+      : !dnaReady
+        ? "Run Creator DNA analysis to unlock your voice profile."
+        : !hasIdea
+          ? "Generate ideas to lock in your best next move."
+          : !hasScript
+            ? "Generate a script to start shipping drafts."
+            : "All systems primed. Keep shipping.";
+
+    return {
+      readyCount,
+      total: 4,
+      nextStep,
+    };
+  }, [userId]);
 
   return (
     <aside className="w-full rounded-2xl border border-white/10 bg-white/[0.04] p-4 lg:w-72 lg:p-5">
@@ -49,8 +90,10 @@ export function DashboardSidebar() {
 
       <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/60 p-4">
         <p className="text-xs uppercase tracking-[0.14em] text-slate-400">System Readiness</p>
-        <p className="mt-2 text-sm font-medium text-white">3/4 modules primed</p>
-        <p className="mt-1 text-xs text-slate-400">Complete Creator DNA to unlock highest-quality script generation.</p>
+        <p className="mt-2 text-sm font-medium text-white">
+          {readiness.readyCount}/{readiness.total} modules primed
+        </p>
+        <p className="mt-1 text-xs text-slate-400">{readiness.nextStep}</p>
       </div>
     </aside>
   );

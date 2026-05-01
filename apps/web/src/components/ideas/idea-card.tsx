@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+
+import { useUserContext } from "../../lib/auth/user-context";
+import { setContinuityJson } from "../../lib/continuity/storage";
 import type { IdeaItem } from "./idea-types";
 
 type IdeaCardProps = {
@@ -8,8 +11,11 @@ type IdeaCardProps = {
 };
 
 export function IdeaCard({ idea }: IdeaCardProps) {
+  const { user } = useUserContext();
+
   const handleSelectIdea = () => {
-    window.localStorage.setItem("creatoros-selected-idea", JSON.stringify(idea));
+    if (!user?.id) return;
+    setContinuityJson(user.id, "selected-idea", idea);
   };
 
   return (

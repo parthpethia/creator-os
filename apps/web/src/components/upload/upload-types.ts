@@ -1,4 +1,4 @@
-export type UploadStatus = "queued" | "uploading" | "ready";
+export type UploadStatus = "queued" | "preparing" | "uploading" | "ready" | "blocked" | "unsupported";
 
 export type UploadSource = "file" | "paste";
 
