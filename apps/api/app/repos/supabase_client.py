@@ -1,0 +1,49 @@
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from supabase import Client, create_client
+
+from app.core.config import get_settings
+
+
+class RepositoryError(RuntimeError):
+    """Raised when repository persistence operations fail."""
+
+
+@dataclass
+class SupabaseRepoClient:
+    client: Client
+
+    @classmethod
+    def from_settings(cls) -> "SupabaseRepoClient":
+        settings = get_settings()
+        if not settings.supabase_url or not settings.supabase_service_role_key:
+            raise RepositoryError("Supabase persistence is not configured. Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.")
+        return cls(
+            client=create_client(
+                settings.supabase_url,
+                settings.supabase_service_role_key,
+            )
+        )
+
+    def ensure_user_row(self, user_id: UUID) -> None:
+        # Keeps FK chain valid: auth.users -> public.users -> product tables.
+        placeholder_email = f"{user_id}@creatoros.local"
+        payload = {
+            "id": str(user_id),
+            "email": placeholder_email,
+            "display_name": "Creator",
+        }
+        response = self.client.table("users").upsert(payload).execute()
+        if getattr(response, "error", None):
+            raise RepositoryError(f"Failed to ensure user row: {response.error}")
+
+    @staticmethod
+    def ensure_data(response: Any, failure_message: str) -> list[dict[str, Any]]:
+        if getattr(response, "error", None):
+            raise RepositoryError(f"{failure_message}: {response.error}")
+        data = getattr(response, "data", None)
+        if not isinstance(data, list):
+            raise RepositoryError(f"{failure_message}: malformed database response")
+        return data

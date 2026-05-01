@@ -1,0 +1,74 @@
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import EntityBase
+
+
+class ScriptUploadItemIn(BaseModel):
+    source_type: str = Field(description="file or paste")
+    file_name: str | None = None
+    file_type: str | None = None
+    raw_text: str | None = None
+    storage_path: str | None = None
+
+
+class ScriptUploadRequest(BaseModel):
+    scripts: list[ScriptUploadItemIn]
+
+
+class UploadedScriptOut(EntityBase):
+    user_id: UUID
+    source_type: str
+    file_name: str | None = None
+    file_type: str | None = None
+    storage_path: str | None = None
+    raw_text: str | None = None
+    processing_status: str = "ready"
+    script_word_count: int = 0
+
+
+class ScriptUploadResponse(BaseModel):
+    uploaded_count: int
+    scripts: list[UploadedScriptOut]
+
+
+class ScriptGenerateRequest(BaseModel):
+    idea_id: UUID
+    selected_format: str = Field(description="short-form|long-form|carousel|thread")
+    make_more_viral: bool = False
+    make_more_authority_driven: bool = False
+
+
+class GeneratedScriptOut(EntityBase):
+    user_id: UUID
+    idea_id: UUID
+    selected_format: str
+    title: str
+    hook: str
+    body: str
+    cta: str
+    structure_json: dict[str, list[str]]
+    creator_notes: list[str]
+    voice_match_score: int
+    tone_match_score: int
+    hook_match_score: int
+    strategic_alignment_score: int
+    export_payload: dict[str, str]
+    generation_status: str = "draft"
+
+
+class ScriptGenerateResponse(BaseModel):
+    script: GeneratedScriptOut
+
+
+class ScriptLatestResponse(BaseModel):
+    script: GeneratedScriptOut | None = None
+
+
+class ScriptSaveDraftRequest(BaseModel):
+    script: GeneratedScriptOut
+
+
+class ScriptSaveDraftResponse(BaseModel):
+    script: GeneratedScriptOut

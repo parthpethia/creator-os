@@ -1,16 +1,21 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { ManualScriptInput } from "../../../components/upload/manual-script-input";
 import { UploadDropzone } from "../../../components/upload/upload-dropzone";
 import { UploadQueue } from "../../../components/upload/upload-queue";
 import type { ContentStyle, UploadItem } from "../../../components/upload/upload-types";
+import { ApiError, analyzeCreatorDNA, uploadScripts } from "../../../lib/api";
+import { useUserContext } from "../../../lib/auth/user-context";
 
-const STORAGE_KEY = "creatoros-upload-onboarding";
+const UI_STATE_KEY = "creatoros-upload-ui-state";
+const UPLOAD_STATE_KEY = "creatoros-upload-onboarding";
+const DNA_READY_KEY = "creatoros-dna-ready";
+const DNA_PROFILE_KEY = "creatoros-dna-profile";
 
-type PersistedUploadState = {
-  items: UploadItem[];
+type PersistedUiState = {
   contentStyle: ContentStyle;
 };
 
@@ -23,31 +28,52 @@ function getConfidenceLabel(scriptCount: number) {
 }
 
 export default function UploadScriptsPage() {
+  const router = useRouter();
+  const { user, session, isLoading } = useUserContext();
   const [items, setItems] = useState<UploadItem[]>([]);
+  const [confirmedScriptCount, setConfirmedScriptCount] = useState(0);
   const [contentStyle, setContentStyle] = useState<ContentStyle>("mixed");
+  const [isUploading, setIsUploading] = useState(false);
+  const [isAnalyzingDna, setIsAnalyzingDna] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [dnaErrorMessage, setDnaErrorMessage] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const userId = user?.id ?? null;
+  const authToken = session?.access_token ?? null;
 
   useEffect(() => {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(UI_STATE_KEY);
     if (!raw) return;
     try {
-      const parsed = JSON.parse(raw) as PersistedUploadState;
-      setItems(parsed.items ?? []);
+      const parsed = JSON.parse(raw) as PersistedUiState;
       setContentStyle(parsed.contentStyle ?? "mixed");
     } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(UI_STATE_KEY);
+    }
+
+    const rawUploadState = window.localStorage.getItem(UPLOAD_STATE_KEY);
+    if (rawUploadState) {
+      try {
+        const parsed = JSON.parse(rawUploadState) as { items?: Array<{ id: string }>; confirmed_script_count?: number };
+        setConfirmedScriptCount(parsed.confirmed_script_count ?? parsed.items?.length ?? 0);
+      } catch {
+        window.localStorage.removeItem(UPLOAD_STATE_KEY);
+      }
     }
   }, []);
 
   useEffect(() => {
-    const payload: PersistedUploadState = { items, contentStyle };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  }, [items, contentStyle]);
+    const payload: PersistedUiState = { contentStyle };
+    window.localStorage.setItem(UI_STATE_KEY, JSON.stringify(payload));
+  }, [contentStyle]);
 
-  const scriptCount = items.length;
+  const scriptCount = confirmedScriptCount;
   const confidenceLabel = getConfidenceLabel(scriptCount);
   const onboardingProgress = Math.min(100, Math.round((scriptCount / 5) * 100));
   const hasUploads = scriptCount > 0;
   const readyCount = items.filter((item) => item.status === "ready").length;
+  const failedCount = items.filter((item) => item.status === "queued").length;
+  const uploadingCount = items.filter((item) => item.status === "uploading").length;
 
   const summaryTone = useMemo(() => {
     if (scriptCount >= 5) return "text-emerald-200";
@@ -57,34 +83,139 @@ export default function UploadScriptsPage() {
 
   const addQueuedItems = (newItems: UploadItem[]) => {
     setItems((current) => [...current, ...newItems]);
-    window.setTimeout(() => {
-      setItems((current) =>
-        current.map((item) =>
-          newItems.some((incoming) => incoming.id === item.id) ? { ...item, status: "ready" } : item,
-        ),
-      );
-    }, 900);
   };
 
-  const handleFileSelect = (files: FileList) => {
+  const markItemsAsQueued = (ids: string[]) => {
+    setItems((current) =>
+      current.map((item) => (ids.includes(item.id) ? { ...item, status: "queued" } : item)),
+    );
+  };
+
+  const persistUploadState = (nextConfirmedCount: number, readyItems: UploadItem[]) => {
+    window.localStorage.setItem(
+      UPLOAD_STATE_KEY,
+      JSON.stringify({
+        confirmed_script_count: nextConfirmedCount,
+        items: readyItems.map((item) => ({ id: item.serverId ?? item.id })),
+        contentStyle,
+      }),
+    );
+  };
+
+  const syncUploadedItems = (queueIds: string[], serverIds: string[]) => {
+    setItems((current) => {
+      const next = current.map((item, idx) => {
+        const targetIndex = queueIds.indexOf(item.id);
+        if (targetIndex === -1) return item;
+        return {
+          ...item,
+          status: "ready" as const,
+          serverId: serverIds[targetIndex],
+        };
+      });
+      const readyItems = next.filter((item) => item.status === "ready");
+      const nextConfirmedCount = readyItems.length;
+      setConfirmedScriptCount(nextConfirmedCount);
+      setLastSyncedAt(new Date().toLocaleTimeString());
+      persistUploadState(nextConfirmedCount, readyItems);
+      return next;
+    });
+  };
+
+  const uploadQueueItems = async (queuedItems: UploadItem[]) => {
+    if (!userId || !authToken || queuedItems.length === 0) return;
+    setErrorMessage(null);
+    setDnaErrorMessage(null);
+    setIsUploading(true);
+    try {
+      const response = await uploadScripts(
+        {
+          scripts: queuedItems.map((item) => ({
+            source_type: item.source,
+            file_name: item.source === "file" ? item.name : undefined,
+            file_type: item.fileType ?? null,
+            storage_path: null,
+            raw_text: item.rawText ?? null,
+          })),
+        },
+        { userId, authToken },
+      );
+
+      syncUploadedItems(
+        queuedItems.map((item) => item.id),
+        response.scripts.map((script) => script.id),
+      );
+    } catch (error) {
+      markItemsAsQueued(queuedItems.map((item) => item.id));
+      setErrorMessage(error instanceof ApiError ? error.message : "Upload failed. Please try again.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleFileSelect = async (files: FileList) => {
+    if (!userId) return;
+
     const nextItems: UploadItem[] = Array.from(files).map((file) => ({
       id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: file.name,
       status: "uploading",
       source: "file",
+      fileType: file.type || file.name.split(".").pop() || null,
     }));
     addQueuedItems(nextItems);
+    await uploadQueueItems(nextItems);
   };
 
-  const handlePasteScript = (scriptText: string) => {
+  const handlePasteScript = async (scriptText: string) => {
+    if (!userId) return;
+
     const nextItem: UploadItem = {
       id: `pasted-${Date.now()}`,
-      name: `Pasted script ${scriptCount + 1}`,
+      name: `Pasted script ${items.length + 1}`,
       status: "uploading",
       source: "paste",
+      rawText: scriptText,
     };
     addQueuedItems([nextItem]);
-    void scriptText;
+    await uploadQueueItems([nextItem]);
+  };
+
+  const handleRetryItem = async (item: UploadItem) => {
+    if (item.status !== "queued") return;
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "uploading" } : entry)));
+    await uploadQueueItems([{ ...item, status: "uploading" }]);
+  };
+
+  const handleAnalyzeCreatorDna = async () => {
+    if (!userId || !authToken || !hasUploads) return;
+    setDnaErrorMessage(null);
+    setIsAnalyzingDna(true);
+    try {
+      const response = await analyzeCreatorDNA(
+        { refresh: true },
+        { userId, authToken },
+      );
+      window.localStorage.setItem(DNA_READY_KEY, "true");
+      window.localStorage.setItem(DNA_PROFILE_KEY, JSON.stringify(response.profile));
+      window.localStorage.setItem(
+        UPLOAD_STATE_KEY,
+        JSON.stringify({
+          confirmed_script_count: response.based_on_script_count,
+          items: items.filter((item) => item.status === "ready").map((item) => ({ id: item.serverId ?? item.id })),
+          contentStyle,
+        }),
+      );
+      router.push("/dashboard/creator-dna");
+    } catch (error) {
+      setDnaErrorMessage(
+        error instanceof ApiError
+          ? error.message
+          : "Creator DNA analysis failed. Please retry.",
+      );
+    } finally {
+      setIsAnalyzingDna(false);
+    }
   };
 
   return (
@@ -113,13 +244,33 @@ export default function UploadScriptsPage() {
             <p className="mt-2 text-sm font-semibold text-cyan-200">Best results with 5-20 past scripts</p>
           </div>
         </div>
+        <div className="mt-4 rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
+          <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Processing Trust Layer</p>
+          <p className="mt-1 text-sm text-slate-200">
+            Uploads are securely sent to CreatorOS backend and confirmed before they count toward DNA analysis.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+            <span>Uploading: {uploadingCount}</span>
+            <span>Confirmed: {readyCount}</span>
+            <span>Needs retry: {failedCount}</span>
+            {lastSyncedAt ? <span>Last sync: {lastSyncedAt}</span> : null}
+          </div>
+        </div>
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-6">
           <UploadDropzone onFilesSelected={handleFileSelect} />
           <ManualScriptInput onAddScript={handlePasteScript} />
-          <UploadQueue items={items} />
+          {errorMessage ? (
+            <section className="rounded-xl border border-rose-300/30 bg-rose-400/10 p-4">
+              <p className="text-sm text-rose-100">{errorMessage}</p>
+              <p className="mt-1 text-xs text-rose-100/90">
+                Failed items stay in your queue so you can retry without losing progress.
+              </p>
+            </section>
+          ) : null}
+          <UploadQueue items={items} onRetry={handleRetryItem} />
         </div>
 
         <aside className="space-y-6">
@@ -162,7 +313,7 @@ export default function UploadScriptsPage() {
             <div className="mt-4 space-y-3">
               <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
                 <p className="text-sm text-slate-300">Script count</p>
-                <p className="text-sm font-semibold text-white">{scriptCount}</p>
+                <p className="text-sm font-semibold text-white">{confirmedScriptCount}</p>
               </div>
               <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
                 <p className="text-sm text-slate-300">Creator DNA confidence</p>
@@ -177,11 +328,38 @@ export default function UploadScriptsPage() {
             </div>
             <button
               type="button"
+              onClick={handleAnalyzeCreatorDna}
               className="mt-5 inline-flex w-full items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={!hasUploads}
+              disabled={!hasUploads || isUploading || isAnalyzingDna || isLoading || !authToken}
             >
-              Analyze My Creator DNA
+              {isAnalyzingDna
+                ? "Analyzing your Creator DNA..."
+                : isUploading
+                  ? "Syncing uploads..."
+                  : "Analyze My Creator DNA"}
             </button>
+            {isUploading ? (
+              <p className="mt-3 text-xs text-cyan-200">
+                Processing in real time. We only count scripts after backend confirmation.
+              </p>
+            ) : null}
+            {isAnalyzingDna ? (
+              <p className="mt-3 text-xs text-cyan-200">
+                Building your strategic identity model from confirmed scripts...
+              </p>
+            ) : null}
+            {dnaErrorMessage ? (
+              <div className="mt-3 rounded-xl border border-rose-300/30 bg-rose-400/10 p-3">
+                <p className="text-xs text-rose-100">{dnaErrorMessage}</p>
+                <button
+                  type="button"
+                  onClick={handleAnalyzeCreatorDna}
+                  className="mt-2 inline-flex rounded-lg border border-rose-200/40 bg-rose-400/10 px-3 py-1.5 text-xs font-medium text-rose-100 transition hover:bg-rose-400/20"
+                >
+                  Retry Analysis
+                </button>
+              </div>
+            ) : null}
             {!hasUploads ? (
               <p className="mt-3 text-xs text-slate-500">Upload at least one script to begin your personalized analysis.</p>
             ) : (
@@ -192,6 +370,9 @@ export default function UploadScriptsPage() {
             <p className="mt-2 text-xs text-slate-500">
               You keep ownership of your content identity. You can add or remove scripts anytime.
             </p>
+            {(!authToken || !userId) && !isLoading ? (
+              <p className="mt-2 text-xs text-amber-200">Please log in to sync uploads and analyze your Creator DNA.</p>
+            ) : null}
           </section>
         </aside>
       </section>

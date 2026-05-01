@@ -1,0 +1,22 @@
+import { apiRequest, type ApiClientOptions } from "./client";
+import type { DnaAnalyzeRequest, DnaAnalyzeResponse, DnaLatestResponse } from "./types";
+
+export async function analyzeCreatorDNA(
+  payload: DnaAnalyzeRequest = { refresh: true },
+  options?: ApiClientOptions,
+): Promise<DnaAnalyzeResponse> {
+  return apiRequest<DnaAnalyzeResponse>({
+    method: "POST",
+    path: "/api/v1/dna/analyze",
+    body: payload,
+    options,
+  });
+}
+
+export async function getLatestDNA(options?: ApiClientOptions): Promise<DnaLatestResponse> {
+  return apiRequest<DnaLatestResponse>({
+    method: "GET",
+    path: "/api/v1/dna/latest",
+    options,
+  });
+}

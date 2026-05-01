@@ -1,4 +1,10 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { ApiError, getLatestDNA, getLatestIdeas, getLatestScript, type IdeaOut } from "../../lib/api";
+import { useUserContext } from "../../lib/auth/user-context";
 
 const quickActions = [
   {
@@ -30,25 +36,69 @@ const progressItems = [
   "Step 4: Generate Better Content",
 ];
 
-const intelligenceSignals = [
-  {
-    label: "Voice Profile",
-    value: "82% confidence",
-    context: "High clarity in pacing and narrative structure.",
-  },
-  {
-    label: "Content Opportunity",
-    value: "3 high-upside topics",
-    context: "Audience interest rising in productivity systems.",
-  },
-  {
-    label: "Script Readiness",
-    value: "2 ideas ready",
-    context: "You can generate scripts immediately.",
-  },
-];
-
 export default function DashboardHomePage() {
+  const { user, session } = useUserContext();
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [dnaConfidence, setDnaConfidence] = useState<number | null>(null);
+  const [bestNextMove, setBestNextMove] = useState<IdeaOut | null>(null);
+  const [latestScriptTitle, setLatestScriptTitle] = useState<string | null>(null);
+
+  useEffect(() => {
+    const userId = user?.id;
+    const authToken = session?.access_token;
+    if (!userId || !authToken) {
+      setIsLoading(false);
+      return;
+    }
+
+    const run = async () => {
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const [dna, ideas, script] = await Promise.all([
+          getLatestDNA({ userId, authToken }),
+          getLatestIdeas({ userId, authToken }),
+          getLatestScript({ userId, authToken }),
+        ]);
+        setDnaConfidence(dna.profile?.confidence_score ?? null);
+        setBestNextMove(ideas.best_next_move ?? null);
+        setLatestScriptTitle(script.script?.title ?? null);
+      } catch (error) {
+        setLoadError(error instanceof ApiError ? error.message : "Unable to load your continuity state.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    void run();
+  }, [session?.access_token, user?.id]);
+
+  const intelligenceSignals = [
+    {
+      label: "Latest Creator DNA",
+      value: dnaConfidence !== null ? `${dnaConfidence}% confidence` : "Not analyzed yet",
+      context:
+        dnaConfidence !== null
+          ? "Your strategic profile is ready to guide content decisions."
+          : "Upload scripts and run DNA analysis to unlock continuity.",
+    },
+    {
+      label: "Best Next Move",
+      value: bestNextMove ? bestNextMove.topic_title : "No idea set yet",
+      context: bestNextMove
+        ? "CreatorOS recovered your highest-leverage opportunity."
+        : "Generate ideas in Idea Lab to get an immediate next move.",
+    },
+    {
+      label: "Resume Latest Draft",
+      value: latestScriptTitle ?? "No draft yet",
+      context: latestScriptTitle
+        ? "Jump back into Script Studio and keep shipping."
+        : "Your first draft will appear here after script generation.",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
@@ -69,6 +119,8 @@ export default function DashboardHomePage() {
             </article>
           ))}
         </div>
+        {isLoading ? <p className="mt-4 text-xs text-slate-400">Syncing continuity state...</p> : null}
+        {loadError ? <p className="mt-4 text-xs text-rose-200">Continuity sync issue: {loadError}</p> : null}
       </section>
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">

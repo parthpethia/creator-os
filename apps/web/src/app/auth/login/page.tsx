@@ -1,10 +1,46 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { GoogleButton, PrimaryButton } from "../../../components/auth/auth-buttons";
 import { AuthInput } from "../../../components/auth/auth-input";
 import { AuthShell } from "../../../components/auth/auth-shell";
+import { getSupabaseBrowserClient } from "../../../lib/supabase/client";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleLogin = async (formData: FormData) => {
+    const email = String(formData.get("email") ?? "");
+    const password = String(formData.get("password") ?? "");
+    setErrorMessage(null);
+    setIsSubmitting(true);
+    const supabase = getSupabaseBrowserClient();
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setIsSubmitting(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    router.push("/dashboard");
+  };
+
+  const handleGoogle = async () => {
+    setErrorMessage(null);
+    const supabase = getSupabaseBrowserClient();
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
+      },
+    });
+    if (error) setErrorMessage(error.message);
+  };
+
   return (
     <AuthShell
       eyebrow="CreatorOS Access"
@@ -17,7 +53,14 @@ export default function LoginPage() {
       ]}
       footerNote="Secure auth and workspace controls are Supabase-ready."
     >
-      <form className="mx-auto max-w-xl space-y-4">
+      <form
+        className="mx-auto max-w-xl space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          await handleLogin(formData);
+        }}
+      >
         <AuthInput
           id="email"
           label="Email"
@@ -34,7 +77,7 @@ export default function LoginPage() {
         />
 
         <div className="pt-2">
-          <PrimaryButton label="Login to CreatorOS" />
+          <PrimaryButton label={isSubmitting ? "Signing in..." : "Login to CreatorOS"} disabled={isSubmitting} />
         </div>
 
         <div className="relative py-2">
@@ -46,8 +89,14 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <GoogleButton label="Continue with Google" />
+        <GoogleButton label="Continue with Google" onClick={() => void handleGoogle()} disabled={isSubmitting} />
       </form>
+
+      {errorMessage ? (
+        <p className="mt-4 rounded-xl border border-rose-300/30 bg-rose-400/10 px-4 py-2 text-center text-xs text-rose-100">
+          {errorMessage}
+        </p>
+      ) : null}
 
       <p className="mt-5 text-center text-xs text-slate-500">
         By continuing, you agree to the upcoming Terms and Privacy Policy.

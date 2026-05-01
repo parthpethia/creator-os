@@ -1,0 +1,66 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.dependencies import get_current_user_id
+from app.repos.supabase_client import RepositoryError
+from app.schemas.scripts import (
+    ScriptGenerateRequest,
+    ScriptGenerateResponse,
+    ScriptLatestResponse,
+    ScriptSaveDraftRequest,
+    ScriptSaveDraftResponse,
+    ScriptUploadRequest,
+    ScriptUploadResponse,
+)
+from app.services.factory import scripts_service
+
+router = APIRouter(prefix="/scripts", tags=["scripts"])
+
+
+@router.post("/upload", response_model=ScriptUploadResponse)
+async def upload_scripts(
+    payload: ScriptUploadRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptUploadResponse:
+    uploaded = await scripts_service.upload_scripts(user_id=user_id, items=payload.scripts)
+    return ScriptUploadResponse(uploaded_count=len(uploaded), scripts=uploaded)
+
+
+@router.post("/generate", response_model=ScriptGenerateResponse)
+async def generate_script(
+    payload: ScriptGenerateRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptGenerateResponse:
+    script = await scripts_service.generate_script(user_id=user_id, request=payload)
+    return ScriptGenerateResponse(script=script)
+
+
+@router.get("/latest", response_model=ScriptLatestResponse)
+async def latest_script(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptLatestResponse:
+    try:
+        script = await scripts_service.get_latest_script(user_id=user_id)
+        return ScriptLatestResponse(script=script)
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Script continuity is temporarily unavailable",
+        ) from exc
+
+
+@router.post("/save-draft", response_model=ScriptSaveDraftResponse)
+async def save_draft(
+    payload: ScriptSaveDraftRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptSaveDraftResponse:
+    try:
+        script = await scripts_service.save_draft(user_id=user_id, script=payload.script)
+        return ScriptSaveDraftResponse(script=script)
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to save draft right now",
+        ) from exc

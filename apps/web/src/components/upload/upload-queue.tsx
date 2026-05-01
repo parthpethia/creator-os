@@ -2,21 +2,22 @@ import type { UploadItem } from "./upload-types";
 
 type UploadQueueProps = {
   items: UploadItem[];
+  onRetry?: (item: UploadItem) => void;
 };
 
 const statusStyles: Record<UploadItem["status"], string> = {
-  queued: "border-white/15 bg-white/5 text-slate-300",
+  queued: "border-rose-300/30 bg-rose-400/10 text-rose-100",
   uploading: "border-cyan-300/30 bg-cyan-400/10 text-cyan-100",
   ready: "border-emerald-300/30 bg-emerald-400/10 text-emerald-100",
 };
 
 const statusLabel: Record<UploadItem["status"], string> = {
-  queued: "Queued",
+  queued: "Failed",
   uploading: "Uploading",
   ready: "Ready",
 };
 
-export function UploadQueue({ items }: UploadQueueProps) {
+export function UploadQueue({ items, onRetry }: UploadQueueProps) {
   if (items.length === 0) {
     return (
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
@@ -41,9 +42,20 @@ export function UploadQueue({ items }: UploadQueueProps) {
               <p className="text-sm font-medium text-slate-100">{item.name}</p>
               <p className="mt-1 text-xs uppercase tracking-[0.12em] text-slate-400">{item.source}</p>
             </div>
-            <span className={`rounded-full border px-3 py-1 text-xs font-medium ${statusStyles[item.status]}`}>
-              {statusLabel[item.status]}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className={`rounded-full border px-3 py-1 text-xs font-medium ${statusStyles[item.status]}`}>
+                {statusLabel[item.status]}
+              </span>
+              {item.status === "queued" && onRetry ? (
+                <button
+                  type="button"
+                  onClick={() => onRetry(item)}
+                  className="rounded-full border border-rose-200/40 bg-rose-400/10 px-3 py-1 text-xs font-medium text-rose-100 transition hover:bg-rose-400/20"
+                >
+                  Retry
+                </button>
+              ) : null}
+            </div>
           </article>
         ))}
       </div>
