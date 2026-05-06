@@ -168,8 +168,9 @@ export default function UploadScriptsPage() {
         response.scripts.map((script) => script.id),
       );
     } catch (error) {
+      console.error("[Upload] Failed:", error instanceof ApiError ? { status: error.status, message: error.message, details: error.details } : error);
       markItemsAsQueued(supportedItems.map((item) => item.id));
-      setErrorMessage(error instanceof ApiError ? error.message : "Upload failed. Please try again.");
+      setErrorMessage(error instanceof ApiError ? error.message : "Upload failed. Check connection or try again.");
     } finally {
       setIsUploading(false);
     }

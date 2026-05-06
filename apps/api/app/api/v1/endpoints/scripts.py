@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -17,6 +18,8 @@ from app.schemas.scripts import (
 )
 from app.services.factory import scripts_service, usage_logs_repo
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/scripts", tags=["scripts"])
 
 
@@ -25,8 +28,21 @@ async def upload_scripts(
     payload: ScriptUploadRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],
 ) -> ScriptUploadResponse:
-    uploaded = await scripts_service.upload_scripts(user_id=user_id, items=payload.scripts)
-    return ScriptUploadResponse(uploaded_count=len(uploaded), scripts=uploaded)
+    try:
+        uploaded = await scripts_service.upload_scripts(user_id=user_id, items=payload.scripts)
+        return ScriptUploadResponse(uploaded_count=len(uploaded), scripts=uploaded)
+    except RepositoryError as exc:
+        logger.error(f"[Scripts Endpoint] Upload repository failure: {str(exc)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Upload failed due to a database issue. Please try again.",
+        ) from exc
+    except Exception as exc:
+        logger.error(f"[Scripts Endpoint] Upload unexpected failure: {type(exc).__name__} - {str(exc)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Upload failed due to an unexpected error. Please try again.",
+        ) from exc
 
 
 @router.post("/generate", response_model=ScriptGenerateResponse)
