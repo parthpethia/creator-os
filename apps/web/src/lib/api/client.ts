@@ -31,8 +31,9 @@ export async function apiRequest<T>({
   body,
   options,
 }: RequestConfig): Promise<T> {
-  const baseUrl = options?.baseUrl ?? getApiBaseUrl();
-  const url = `${baseUrl}${path}`;
+  const baseUrl = (options?.baseUrl ?? getApiBaseUrl()).replace(/\/$/, "");
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${baseUrl}${normalizedPath}`;
 
   const headers: HeadersInit = {
     "Content-Type": "application/json",
