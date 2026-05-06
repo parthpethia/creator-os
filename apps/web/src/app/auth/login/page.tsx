@@ -1,31 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, Suspense } from "react";
 
 import { GoogleButton, PrimaryButton } from "../../../components/auth/auth-buttons";
 import { AuthInput } from "../../../components/auth/auth-input";
 import { AuthShell } from "../../../components/auth/auth-shell";
 import { getSupabaseBrowserClient } from "../../../lib/supabase/client";
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    const errorParam = searchParams?.get("error");
+    if (errorParam === "auth_callback_failed") {
+      setErrorMessage("Authentication failed. Please try again.");
+    }
+  }, [searchParams]);
+
   const handleLogin = async (formData: FormData) => {
-    const email = String(formData.get("email") ?? "");
+    const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
     setErrorMessage(null);
+
+    if (!email || !password) {
+      setErrorMessage("Email and password are required.");
+      return;
+    }
+
     setIsSubmitting(true);
     const supabase = getSupabaseBrowserClient();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setIsSubmitting(false);
+    
     if (error) {
+      setIsSubmitting(false);
       setErrorMessage(error.message);
       return;
     }
+    
+    // Do not set isSubmitting(false) here to maintain loading state during Next.js router transition
+    router.refresh();
     router.push("/dashboard");
   };
 
@@ -115,5 +133,13 @@ export default function LoginPage() {
         </Link>
       </p>
     </AuthShell>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">Loading...</div>}>
+      <LoginContent />
+    </Suspense>
   );
 }

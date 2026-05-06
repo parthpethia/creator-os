@@ -4,6 +4,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { createSnapshot } from "../../lib/api";
 import type { PerformanceSnapshotIn } from "../../lib/api";
+import { useUserContext } from "../../lib/auth/user-context";
 
 type Props = {
   scriptId: string;
@@ -13,7 +14,9 @@ type Props = {
 };
 
 export function PerformanceEntryModal({ scriptId, isOpen, onClose, onSuccess }: Props) {
+  const { session } = useUserContext();
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [formData, setFormData] = useState<Omit<PerformanceSnapshotIn, "generated_script_id">>({
     snapshot_type: "day1",
     creator_goal: "growth",
@@ -29,16 +32,20 @@ export function PerformanceEntryModal({ scriptId, isOpen, onClose, onSuccess }: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     setLoading(true);
     try {
-      await createSnapshot({
-        generated_script_id: scriptId,
-        ...formData,
-      });
+      await createSnapshot(
+        {
+          generated_script_id: scriptId,
+          ...formData,
+        },
+        { authToken: session?.access_token },
+      );
       onSuccess();
       onClose();
     } catch (error) {
-      console.error("Failed to submit performance snapshot", error);
+      setSubmitError(error instanceof Error ? error.message : "Failed to save snapshot. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -166,6 +173,12 @@ export function PerformanceEntryModal({ scriptId, isOpen, onClose, onSuccess }: 
               />
             </div>
           </div>
+
+          {submitError && (
+            <p className="text-xs text-rose-300 bg-rose-400/10 border border-rose-300/20 rounded-lg px-3 py-2">
+              {submitError}
+            </p>
+          )}
 
           <div className="pt-4 flex justify-end gap-3">
             <button

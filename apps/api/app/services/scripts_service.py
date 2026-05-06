@@ -330,7 +330,8 @@ class ScriptsService:
 
         # --- Sprint 5: Resolve audience resonance context ---
         audience_ctx = AudienceResonanceContext()
-        if self.audience_engine:
+        use_audience = request.use_audience_context if request.use_audience_context is not None else True
+        if use_audience and self.audience_engine:
             try:
                 persona = await self.audience_engine.get_latest(user_id=user_id)
                 audience_ctx = self.audience_engine.build_resonance_context(persona)
@@ -339,7 +340,8 @@ class ScriptsService:
 
         # --- Sprint 6: Resolve performance context ---
         perf_ctx = PerformanceContext()
-        if self.performance_engine:
+        use_performance = request.use_performance_context if request.use_performance_context is not None else True
+        if use_performance and self.performance_engine:
             perf_ctx = await self.performance_engine.get_performance_context(user_id=user_id)
 
         selected = request.selected_format.strip().lower()

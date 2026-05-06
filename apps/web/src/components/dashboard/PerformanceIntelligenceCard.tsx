@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { TrendingUp, Users, Target, Lock, AlertCircle } from "lucide-react";
+import { TrendingUp, Users, Target, Lock, AlertCircle, Star } from "lucide-react";
 import { getPerformanceIntelligence } from "../../lib/api";
 import type { PerformanceIntelligenceOut } from "../../lib/api";
+import { useUserContext } from "../../lib/auth/user-context";
 
 export function PerformanceIntelligenceCard() {
+  const { user, session } = useUserContext();
   const [data, setData] = useState<PerformanceIntelligenceOut | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadData() {
+      if (!user?.id || !session?.access_token) {
+        setLoading(false);
+        return;
+      }
       try {
-        const intel = await getPerformanceIntelligence();
+        const intel = await getPerformanceIntelligence({ authToken: session.access_token });
         setData(intel);
       } catch (err) {
         console.error("Failed to load performance intelligence", err);
@@ -21,7 +27,7 @@ export function PerformanceIntelligenceCard() {
       }
     }
     loadData();
-  }, []);
+  }, [user?.id, session?.access_token]);
 
   if (loading) {
     return (
@@ -88,6 +94,52 @@ export function PerformanceIntelligenceCard() {
           <p className="text-2xl font-bold text-white">{data.resonance_score}</p>
         </div>
       </div>
+
+      {data.ai_win_rate != null && (
+        <div className="mb-6 p-4 rounded-xl bg-black/40 border border-white/5">
+          <h3 className="text-sm font-medium text-white mb-4">Comparative Intelligence (AI vs Creator)</h3>
+          
+          <div className="space-y-4">
+            <div>
+              <div className="flex justify-between items-center text-xs mb-1">
+                <span className="text-purple-400 font-medium">AI Intelligence Wins</span>
+                <span className="text-white font-medium">{data.ai_win_rate}%</span>
+              </div>
+              <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-purple-500" 
+                  style={{ width: `${data.ai_win_rate}%` }}
+                />
+              </div>
+            </div>
+            
+            <div>
+              <div className="flex justify-between items-center text-xs mb-1">
+                <span className="text-blue-400 font-medium">Baseline (Creator) Wins</span>
+                <span className="text-white font-medium">{data.baseline_win_rate}%</span>
+              </div>
+              <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-blue-500" 
+                  style={{ width: `${data.baseline_win_rate}%` }}
+                />
+              </div>
+            </div>
+
+            {data.surprise_winners_count != null && data.surprise_winners_count > 0 && (
+              <div className="mt-3 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                <p className="text-xs text-emerald-300 font-medium flex items-center gap-2">
+                  <Star className="w-3.5 h-3.5" />
+                  {data.surprise_winners_count} Surprise Winners detected!
+                </p>
+                <p className="text-[10px] text-emerald-400/70 mt-0.5">
+                  Your raw intuition outperformed AI prediction. Keep leaning into these topics.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-6">
         <div>

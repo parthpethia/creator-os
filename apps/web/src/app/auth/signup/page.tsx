@@ -112,8 +112,11 @@ export default function SignupPage() {
         niche,
         mirrorToAuthMetadata: false,
       });
+      // Do not set isSubmitting(false) to maintain loading state during router transition
+      router.refresh();
       router.push("/dashboard");
     } catch (e) {
+      setIsSubmitting(false);
       const message = e instanceof Error ? e.message : "Failed to save your creator profile.";
       setProfileSaveError(message);
       setCreatedEmail(email);
@@ -148,8 +151,11 @@ export default function SignupPage() {
         niche: pendingDraft.niche,
         mirrorToAuthMetadata: true,
       });
+      // Do not set isSubmitting(false) to maintain loading state during router transition
+      router.refresh();
       router.push("/dashboard");
     } catch (e) {
+      setIsSubmitting(false);
       const message = e instanceof Error ? e.message : "Failed to save your creator profile.";
       setProfileSaveError(message);
     } finally {

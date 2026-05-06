@@ -46,10 +46,19 @@ class PerformanceIntelligenceOut(BaseModel):
     reach_score: int
     resonance_score: int
     insufficient_data: bool
+    # Optional: only populated when comparative data exists.
+    ai_win_rate: float | None = None
+    baseline_win_rate: float | None = None
+    surprise_winners_count: int | None = None
 
 
 class PerformanceContext(BaseModel):
     best_performing_hook: str = ""
     best_performing_cta: str = ""
     performance_confidence: int = 0
-    insufficient_data: bool = True
+    insufficient_data: bool = False
+    
+    # Sprint 6.5: AI vs Creator comparative intelligence
+    ai_win_rate: float = 0.0
+    baseline_win_rate: float = 0.0
+    surprise_winners_count: int = 0

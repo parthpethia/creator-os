@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
 from app.core.dependencies import get_current_user_id
 from app.repos.supabase_client import RepositoryError
@@ -15,7 +15,7 @@ from app.schemas.scripts import (
     ScriptUploadResponse,
     ScriptPublishRequest,
 )
-from app.services.factory import scripts_service
+from app.services.factory import scripts_service, usage_logs_repo
 
 router = APIRouter(prefix="/scripts", tags=["scripts"])
 
@@ -33,9 +33,25 @@ async def upload_scripts(
 async def generate_script(
     payload: ScriptGenerateRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],
+    background_tasks: BackgroundTasks,
 ) -> ScriptGenerateResponse:
-    script = await scripts_service.generate_script(user_id=user_id, request=payload)
-    return ScriptGenerateResponse(script=script)
+    try:
+        script = await scripts_service.generate_script(user_id=user_id, request=payload)
+        return ScriptGenerateResponse(script=script)
+    except Exception as exc:
+        # Log generation failure asynchronously — NO prompt/script content,
+        # only the exception class name.  Telemetry is expendable.
+        background_tasks.add_task(
+            usage_logs_repo.log_action,
+            user_id=user_id,
+            action="generation_failure",
+            resource_type="script",
+            metadata={"error_type": type(exc).__name__},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Script generation failed. Please try again.",
+        ) from exc
 
 
 @router.get("/latest", response_model=ScriptLatestResponse)

@@ -41,6 +41,8 @@ class ScriptGenerateRequest(BaseModel):
     make_more_authority_driven: bool = False
     # Sprint 4 Upgrade 6: per-request A/B override (None = use env default)
     use_voice_context: bool | None = None
+    use_audience_context: bool | None = None
+    use_performance_context: bool | None = None
 
 
 class GeneratedScriptOut(EntityBase):

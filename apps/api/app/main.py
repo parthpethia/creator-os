@@ -88,7 +88,14 @@ app.add_middleware(
 
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+    """Health check with shallow DB connectivity probe."""
+    try:
+        from app.repos.supabase_client import get_supabase_client
+        client = get_supabase_client()
+        client.client.table("users").select("id").limit(1).execute()
+        return {"status": "ok", "db": "connected"}
+    except Exception:
+        return {"status": "degraded", "db": "unreachable"}
 
 
 app.include_router(v1_router, prefix=settings.api_v1_prefix)

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 from uuid import UUID
 
@@ -56,3 +57,17 @@ class SupabaseRepoClient:
         if not isinstance(data, list):
             raise RepositoryError(f"{failure_message}: malformed database response")
         return data
+
+
+# Backward-compatible alias used by comparisons_repo.py
+SupabaseClient = SupabaseRepoClient
+
+
+@lru_cache
+def get_supabase_client() -> SupabaseRepoClient:
+    """Return a singleton SupabaseRepoClient instance.
+
+    Used by factory.py and any repo that needs the shared Supabase client
+    without constructing its own.
+    """
+    return SupabaseRepoClient.from_settings()

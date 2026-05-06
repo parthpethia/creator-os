@@ -240,5 +240,80 @@ export type PerformanceIntelligenceOut = {
   confidence_score: number;
   reach_score: number;
   resonance_score: number;
+  ai_win_rate?: number;
+  baseline_win_rate?: number;
+  surprise_winners_count?: number;
   insufficient_data: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// Sprint 6.5: Comparisons
+// ---------------------------------------------------------------------------
+
+export type ComparisonVariantOut = EntityBase & {
+  comparison_id: UUID;
+  generation_mode: "baseline" | "voice_only" | "voice_audience" | "performance_optimized";
+  generated_script_id: UUID | null;
+  generation_duration_ms: number | null;
+  predicted_reach_score: number | null;
+  predicted_resonance_score: number | null;
+  predicted_weighted_score: number | null;
+  is_baseline_pure: boolean;
+  baseline_purity_log: string | null;
+  script: GeneratedScriptOut | null;
+};
+
+export type ComparisonOut = EntityBase & {
+  user_id: UUID;
+  idea_id: UUID;
+  status: "generating" | "completed" | "abandoned";
+  first_mode_viewed: string | null;
+  last_mode_viewed: string | null;
+  recommended_variant_id: UUID | null;
+  recommendation_confidence: number | null;
+  recommendation_reason: string | null;
+  selected_variant_id: UUID | null;
+  selection_reason: string | null;
+  not_selected_reason: string | null;
+  variants: ComparisonVariantOut[];
+};
+
+export type ComparisonGenerateRequest = {
+  idea_id: UUID;
+  selected_format: ScriptFormat;
+};
+
+export type ComparisonActionRequest = {
+  action: "select" | "abandon" | "view";
+  variant_id?: UUID | null;
+  selection_reason?: string | null;
+  not_selected_reason?: string | null;
+  first_mode_viewed?: string | null;
+  last_mode_viewed?: string | null;
+};
+
+export type ModePerformanceOut = {
+  mode: string;
+  times_recommended: number;
+  times_selected: number;
+  average_reach_score: number;
+  average_resonance_score: number;
+};
+
+export type SurpriseWinnerOut = {
+  comparison_id: UUID;
+  idea_id: UUID;
+  recommended_mode: string;
+  selected_mode: string;
+  selection_reason: string | null;
+  created_at: string;
+};
+
+export type ComparativeIntelligenceStatsOut = {
+  total_comparisons: number;
+  completed_comparisons: number;
+  ai_vs_creator_match_rate: number;
+  surprise_winners: SurpriseWinnerOut[];
+  mode_performance: ModePerformanceOut[];
+};
+

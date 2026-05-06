@@ -5,5 +5,6 @@ export { generateIdeas, getLatestIdeas } from "./ideas";
 export { getVoiceProfile } from "./voice";
 export { analyzeAudience, getLatestAudience } from "./audience";
 export * from "./performance";
+export * from "./comparisons";
 export * from "./types";
 

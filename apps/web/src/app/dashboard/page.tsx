@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 
 import { ApiError, getLatestDNA, getLatestIdeas, getLatestScript, getVoiceProfile, getLatestAudience, type BrandVoiceOut, type IdeaOut, type AudiencePersonaOut } from "../../lib/api";
 import { useUserContext } from "../../lib/auth/user-context";
-import { setContinuityJson, setContinuityString } from "../../lib/continuity/storage";
+import { getContinuityJson, getContinuityString, setContinuityJson, setContinuityString } from "../../lib/continuity/storage";
 import { useCreatorProfile } from "../../lib/users/use-creator-profile";
 import { BrandVoiceCard } from "../../components/dashboard/brand-voice-card";
 import { AudiencePersonaCard } from "../../components/dashboard/audience-persona-card";
 import { PerformanceIntelligenceCard } from "../../components/dashboard/PerformanceIntelligenceCard";
+import { ComparativeIntelligenceCard } from "../../components/dashboard/ComparativeIntelligenceCard";
 import { PerformanceEntryModal } from "../../components/dashboard/PerformanceEntryModal";
 import type { GeneratedScriptOut } from "../../lib/api";
 
@@ -36,12 +37,27 @@ const quickActions = [
   },
 ];
 
-const progressItems = [
-  "Step 1: Upload Scripts",
-  "Step 2: Learn Your Voice",
-  "Step 3: Discover Opportunities",
-  "Step 4: Generate Better Content",
-];
+function getProgressSteps(userId: string | null) {
+  if (!userId) {
+    return [
+      { label: "Step 1: Upload Scripts", done: false },
+      { label: "Step 2: Learn Your Voice", done: false },
+      { label: "Step 3: Discover Opportunities", done: false },
+      { label: "Step 4: Generate Better Content", done: false },
+    ];
+  }
+  const uploadState = getContinuityJson<{ confirmed_script_count?: unknown }>(userId, "upload-onboarding");
+  const hasUploads = uploadState ? (typeof uploadState.confirmed_script_count === "number" ? uploadState.confirmed_script_count > 0 : true) : false;
+  const dnaReady = getContinuityString(userId, "dna-ready") === "true";
+  const hasIdea = Boolean(getContinuityJson(userId, "selected-idea"));
+  const hasScript = Boolean(getContinuityJson(userId, "generated-script"));
+  return [
+    { label: "Step 1: Upload Scripts", done: hasUploads },
+    { label: "Step 2: Learn Your Voice", done: dnaReady },
+    { label: "Step 3: Discover Opportunities", done: hasIdea },
+    { label: "Step 4: Generate Better Content", done: hasScript },
+  ];
+}
 
 export default function DashboardHomePage() {
   const { user, session } = useUserContext();
@@ -159,6 +175,8 @@ export default function DashboardHomePage() {
 
       <PerformanceIntelligenceCard />
 
+      <ComparativeIntelligenceCard />
+
       {latestScriptObj && latestScriptObj.is_published && (
         <div className="flex justify-end">
           <button
@@ -176,8 +194,7 @@ export default function DashboardHomePage() {
           isOpen={isPerfModalOpen}
           onClose={() => setIsPerfModalOpen(false)}
           onSuccess={() => {
-            // Option to refresh intel here
-            window.location.reload();
+            setIsPerfModalOpen(false);
           }}
         />
       )}
@@ -204,22 +221,28 @@ export default function DashboardHomePage() {
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">
         <h2 className="text-lg font-semibold text-white md:text-xl">Progress</h2>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
-          {progressItems.map((item, index) => (
-            <div key={item} className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-slate-200">{item}</p>
-                <span
-                  className={`rounded-full px-2 py-1 text-xs ${
-                    index === 0
-                      ? "border border-cyan-300/30 bg-cyan-400/10 text-cyan-200"
-                      : "border border-white/15 bg-white/5 text-slate-400"
-                  }`}
-                >
-                  {index === 0 ? "Start here" : "Upcoming"}
-                </span>
+          {getProgressSteps(user?.id ?? null).map((step) => {
+            const firstIncomplete = getProgressSteps(user?.id ?? null).find((s) => !s.done);
+            const isCurrent = !step.done && step.label === firstIncomplete?.label;
+            return (
+              <div key={step.label} className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-medium text-slate-200">{step.label}</p>
+                  <span
+                    className={`rounded-full px-2 py-1 text-xs ${
+                      step.done
+                        ? "border border-emerald-300/30 bg-emerald-400/10 text-emerald-200"
+                        : isCurrent
+                          ? "border border-cyan-300/30 bg-cyan-400/10 text-cyan-200"
+                          : "border border-white/15 bg-white/5 text-slate-400"
+                    }`}
+                  >
+                    {step.done ? "Done" : isCurrent ? "Next" : "Upcoming"}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

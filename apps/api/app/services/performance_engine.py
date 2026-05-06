@@ -110,6 +110,8 @@ class PerformanceEngine:
             reach_score=int(avg_reach),
             resonance_score=int(avg_resonance),
             insufficient_data=False,
+            # Comparative fields left as None — populated when real
+            # comparison data exists via ComparisonsService.
         )
 
     def _insufficient_data_response(self) -> PerformanceIntelligenceOut:

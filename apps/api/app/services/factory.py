@@ -7,6 +7,8 @@ from app.repos.scripts_repo import ScriptsRepository
 from app.repos.usage_logs_repo import UsageLogsRepository
 from app.repos.voice_embeddings_repo import VoiceEmbeddingsRepository
 from app.repos.performance_repo import PerformanceSnapshotsRepository
+from app.repos.comparisons_repo import ComparisonsRepository
+from app.repos.supabase_client import get_supabase_client
 from app.core.config import get_settings
 from app.services.ai_service import AIService
 from app.services.audience_engine import AudienceEngine
@@ -27,6 +29,8 @@ voice_embeddings_repo = VoiceEmbeddingsRepository()
 audience_personas_repo = AudiencePersonasRepository()
 performance_repo = PerformanceSnapshotsRepository()
 usage_logs_repo = UsageLogsRepository()
+supabase_client = get_supabase_client()
+comparisons_repo = ComparisonsRepository(client=supabase_client)
 ai_service = AIService()
 embedding_service = EmbeddingService()
 settings = get_settings()
@@ -80,4 +84,11 @@ voice_ingest_service = VoiceIngestService(
     voice_embeddings_repo=voice_embeddings_repo,
     usage_logs_repo=usage_logs_repo,
     embedding_service=embedding_service,
+)
+
+from app.services.comparisons_service import ComparisonsService
+
+comparisons_service = ComparisonsService(
+    comparisons_repo=comparisons_repo,
+    scripts_service=scripts_service,
 )

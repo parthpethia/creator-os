@@ -17,13 +17,15 @@ import { PerformanceReviewPanel } from "../../../components/script-studio/Perfor
 import type { IdeaFormat } from "../../../components/ideas/idea-types";
 import {
   ApiError,
-  generateScript,
   getLatestScript,
   saveDraftScript,
   publishScript,
   type GeneratedScriptOut,
   type ScriptFormat,
 } from "../../../lib/api";
+import { generateComparisons } from "../../../lib/api/comparisons";
+import type { ComparisonOut, ComparisonVariantOut } from "../../../lib/api/types";
+import { ComparisonView } from "../../../components/script-studio/ComparisonView";
 import { useUserContext } from "../../../lib/auth/user-context";
 import {
   getContinuityJson,
@@ -61,10 +63,9 @@ export default function ScriptStudioPage() {
   const { user, session, isLoading } = useUserContext();
   const [idea, setIdea] = useState<ScriptIdeaContext | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<IdeaFormat>("Short-form");
+  const [comparison, setComparison] = useState<ComparisonOut | null>(null);
   const [generatedScript, setGeneratedScript] = useState<GeneratedScriptOut | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isViralMode, setIsViralMode] = useState(false);
-  const [isAuthorityMode, setIsAuthorityMode] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
@@ -85,8 +86,8 @@ export default function ScriptStudioPage() {
       if (hydratedUserId === userId) return;
 
       // Reset state when user changes so nothing from a prior account flashes.
-      setIdea(null);
       setGeneratedScript(null);
+      setComparison(null);
       setErrorMessage(null);
       setStatusMessage(null);
       setIsGenerating(false);
@@ -141,7 +142,7 @@ export default function ScriptStudioPage() {
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [generatedScript, idea, router]);
+  }, [generatedScript, idea, router, comparison]);
 
   const toApiFormat = (format: IdeaFormat): ScriptFormat => {
     if (format === "Short-form") return "short-form";
@@ -205,33 +206,25 @@ export default function ScriptStudioPage() {
           goal: "Growth",
         }
       : null);
-  const activeModeLabel = isViralMode && isAuthorityMode
-    ? "Viral + Authority Blend"
-    : isViralMode
-      ? "Viral Amplification"
-      : isAuthorityMode
-        ? "Authority Amplification"
-        : "Balanced Strategic Mode";
+  const activeModeLabel = "Comparative Mode Active";
 
-  const runGeneration = async (forceMode?: { viral?: boolean; authority?: boolean }) => {
+  const runGeneration = async () => {
     if (!idea || !userId || !authToken) return;
     setErrorMessage(null);
     setStatusMessage(null);
     setIsGenerating(true);
+    setComparison(null);
     try {
-      const response = await generateScript(
+      const response = await generateComparisons(
         {
           idea_id: idea.id,
           selected_format: toApiFormat(selectedFormat),
-          make_more_viral: forceMode?.viral ?? isViralMode,
-          make_more_authority_driven: forceMode?.authority ?? isAuthorityMode,
         },
         { userId, authToken },
       );
-      setGeneratedScript(response.script);
-      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
+      setComparison(response);
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Script generation failed. Please retry.");
+      setErrorMessage(error instanceof ApiError ? error.message : "Comparison generation failed. Please retry.");
       setGeneratedScript(null);
     } finally {
       setIsGenerating(false);
@@ -360,14 +353,36 @@ export default function ScriptStudioPage() {
         <div className="space-y-6">
           {effectiveIdea ? <SelectedIdeaContext idea={effectiveIdea} /> : null}
           <FormatSelector format={selectedFormat} onChange={setSelectedFormat} />
-          {!generatedScript ? (
+          {!generatedScript && !comparison ? (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6">
               <p className="text-sm text-slate-300">
                 No script generated yet. Use Script Controls to generate your first creator-matched draft.
               </p>
             </section>
           ) : null}
-          <ScriptGenerationPanel format={selectedFormat} sections={scriptSections} />
+
+          {comparison && comparison.status === "completed" && !generatedScript ? (
+            <ComparisonView
+              comparison={comparison}
+              onVariantSelected={(variant) => {
+                if (variant.script) {
+                  setGeneratedScript(variant.script);
+                  setContinuityJson(userId!, GENERATED_SCRIPT_KEY, variant.script);
+                  setStatusMessage(`Selected ${variant.generation_mode} variant!`);
+                  setComparison(null); // Clear comparison to show studio
+                }
+              }}
+              onAbandoned={() => {
+                setComparison(null);
+                setIdea(null);
+                router.replace("/dashboard/idea-lab");
+              }}
+            />
+          ) : null}
+
+          {generatedScript && (
+            <ScriptGenerationPanel format={selectedFormat} sections={scriptSections} />
+          )}
           {generatedScript ? (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6">
               <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Ghostwriter Confidence</p>
@@ -392,20 +407,8 @@ export default function ScriptStudioPage() {
           <PerformanceReviewPanel script={generatedScript} />
           <ScriptControls
             isGenerating={isGenerating}
-            isViralMode={isViralMode}
-            isAuthorityMode={isAuthorityMode}
             onGenerate={() => void runGeneration()}
             onRegenerate={() => void runGeneration()}
-            onToggleViralMode={() => {
-              const next = !isViralMode;
-              setIsViralMode(next);
-              void runGeneration({ viral: next });
-            }}
-            onToggleAuthorityMode={() => {
-              const next = !isAuthorityMode;
-              setIsAuthorityMode(next);
-              void runGeneration({ authority: next });
-            }}
             onSaveDraft={() => void handleSaveDraft()}
             onExport={() => void handleExport()}
             onPublish={generatedScript ? () => void handlePublish() : undefined}
