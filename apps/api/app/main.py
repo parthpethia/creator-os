@@ -3,7 +3,6 @@ from collections import defaultdict
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
@@ -43,30 +42,44 @@ _expensive_buckets: dict[str, _TokenBucket] = defaultdict(lambda: _TokenBucket(r
 _EXPENSIVE_PATHS = {"/api/v1/dna/analyze", "/api/v1/ideas/generate", "/api/v1/scripts/generate", "/api/v1/scripts/upload", "/api/v1/voice/ingest"}
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):  # type: ignore[override]
-        client_ip = request.client.host if request.client else "unknown"
+class RateLimitMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+            
+        client = scope.get("client")
+        client_ip = client[0] if client else "unknown"
+        path = scope.get("path", "")
+        
+        # Fast-path OPTIONS requests to avoid rate-limiting preflights
+        if scope["method"] == "OPTIONS":
+            return await self.app(scope, receive, send)
 
         # Check expensive limit first
-        if request.url.path in _EXPENSIVE_PATHS:
+        if path in _EXPENSIVE_PATHS:
             bucket = _expensive_buckets[client_ip]
             if not bucket.consume():
-                return Response(
+                response = Response(
                     content='{"detail":"Rate limit exceeded. Please slow down."}',
                     status_code=429,
                     media_type="application/json",
                 )
+                return await response(scope, receive, send)
 
         # General limit
         bucket = _general_buckets[client_ip]
         if not bucket.consume():
-            return Response(
+            response = Response(
                 content='{"detail":"Too many requests. Please try again shortly."}',
                 status_code=429,
                 media_type="application/json",
             )
+            return await response(scope, receive, send)
 
-        return await call_next(request)
+        return await self.app(scope, receive, send)
 
 
 # ---------------------------------------------------------------------------
@@ -81,8 +94,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
