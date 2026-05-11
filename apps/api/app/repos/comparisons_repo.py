@@ -75,8 +75,14 @@ class ComparisonsRepository:
             var_res = self.client.client.table("comparison_variants").select("*, generated_scripts(*)").eq("comparison_id", str(comparison_id)).execute()
             variants = []
             if var_res.data:
+                from app.repos.generated_scripts_repo import GeneratedScriptsRepository
+                script_repo = GeneratedScriptsRepository()
                 for v in var_res.data:
-                    v["script"] = v.pop("generated_scripts", None)
+                    raw_script = v.pop("generated_scripts", None)
+                    if raw_script:
+                        v["script"] = script_repo._to_schema(raw_script)
+                    else:
+                        v["script"] = None
                     variants.append(ComparisonVariantOut(**v))
             
             comp["variants"] = variants
