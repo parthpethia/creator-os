@@ -19,6 +19,7 @@ from app.schemas.scripts import (
     ScriptUploadItemIn,
     UploadedScriptOut,
 )
+from app.schemas.voice import VoiceContext
 from app.schemas.performance import PerformanceContext
 from app.services.voice_retrieval_service import VoiceRetrievalService
 
