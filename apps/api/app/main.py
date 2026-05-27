@@ -1,4 +1,5 @@
 import time
+import logging
 from collections import defaultdict
 
 from fastapi import FastAPI, Request, Response
@@ -9,6 +10,15 @@ from app.core.config import get_settings
 
 settings = get_settings()
 settings.validate_for_runtime()
+
+# Sprint 8: Telemetry initialization
+if settings.otel_enabled:
+    try:
+        from app.core.telemetry import setup_telemetry
+        setup_telemetry(service_name="creator-os-api")
+        logging.getLogger(__name__).info("OpenTelemetry initialized")
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"OpenTelemetry setup failed: {e}")
 
 # ---------------------------------------------------------------------------
 # Rate limiting (in-memory, per-IP)
@@ -39,7 +49,7 @@ _general_buckets: dict[str, _TokenBucket] = defaultdict(lambda: _TokenBucket(rat
 # Expensive endpoints: 10 req/min per IP
 _expensive_buckets: dict[str, _TokenBucket] = defaultdict(lambda: _TokenBucket(rate=10.0 / 60.0, capacity=10))
 
-_EXPENSIVE_PATHS = {"/api/v1/dna/analyze", "/api/v1/ideas/generate", "/api/v1/scripts/generate", "/api/v1/scripts/upload", "/api/v1/voice/ingest"}
+_EXPENSIVE_PATHS = {"/api/v1/dna/analyze", "/api/v1/ideas/generate", "/api/v1/scripts/generate", "/api/v1/scripts/upload", "/api/v1/voice/ingest", "/api/v1/trends/refresh", "/api/v1/agents/execute", "/api/v1/agents/workflow"}
 
 
 class RateLimitMiddleware:

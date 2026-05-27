@@ -26,6 +26,21 @@ export const dashboardNavItems: DashboardNavItem[] = [
     description: "Generate scripts in your creator voice.",
   },
   {
+    label: "Agent Control Center",
+    href: "/dashboard/agents",
+    description: "Orchestrate autonomous AI workflows and monitor agents.",
+  },
+  {
+    label: "Autonomous Runtime",
+    href: "/dashboard/agents/autonomous",
+    description: "Goal-driven multi-agent pipelines with live revision loops.",
+  },
+  {
+    label: "Execution Analytics",
+    href: "/dashboard/agents/analytics",
+    description: "Scorecards, memory health, cost and reliability insights.",
+  },
+  {
     label: "Settings",
     href: "/dashboard/settings",
     description: "Manage workspace and profile preferences.",

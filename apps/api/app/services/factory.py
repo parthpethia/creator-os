@@ -92,3 +92,36 @@ comparisons_service = ComparisonsService(
     comparisons_repo=comparisons_repo,
     scripts_service=scripts_service,
 )
+
+# Sprint 7: Trend Intelligence
+from app.repos.trends_repo import TrendsRepository
+from app.services.trends_service import TrendsService
+
+trends_repo = TrendsRepository(client=supabase_client)
+trends_service = TrendsService(trends_repo=trends_repo)
+
+# Sprint 7 Phase 2: Trend-to-Creator Intelligence Matching
+from app.repos.trend_matching_repo import TrendMatchingRepository
+from app.services.trend_matching_service import TrendMatchingService
+
+trend_matching_repo = TrendMatchingRepository(client=supabase_client)
+trend_matching_service = TrendMatchingService(
+    trends_repo=trends_repo,
+    trend_matching_repo=trend_matching_repo,
+    creator_profiles_repo=creator_profiles_repo,
+    audience_personas_repo=audience_personas_repo,
+)
+
+# Sprint 7 Phase 3: Opportunity Expansion
+from app.repos.opportunity_expansion_repo import OpportunityExpansionRepository
+from app.services.opportunity_expansion_service import OpportunityExpansionService
+
+opportunity_expansion_repo = OpportunityExpansionRepository(client=supabase_client)
+opportunity_expansion_service = OpportunityExpansionService(
+    expansion_repo=opportunity_expansion_repo,
+    trend_matching_repo=trend_matching_repo,
+    trends_repo=trends_repo,
+    creator_profiles_repo=creator_profiles_repo,
+    audience_personas_repo=audience_personas_repo,
+    ai_service=ai_service,
+)

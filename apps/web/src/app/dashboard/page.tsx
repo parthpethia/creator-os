@@ -13,6 +13,9 @@ import { PerformanceIntelligenceCard } from "../../components/dashboard/Performa
 import { ComparativeIntelligenceCard } from "../../components/dashboard/ComparativeIntelligenceCard";
 import { PerformanceEntryModal } from "../../components/dashboard/PerformanceEntryModal";
 import type { GeneratedScriptOut } from "../../lib/api";
+import { OpportunityExpansionPanel } from "../../components/dashboard/opportunity-expansion-panel";
+import { PersonalizedTrendsCard } from "../../components/dashboard/personalized-trends-card";
+import { ExternalLearningDashboard } from "../../components/dashboard/external-learning-dashboard";
 
 const quickActions = [
   {
@@ -176,6 +179,10 @@ export default function DashboardHomePage() {
       <PerformanceIntelligenceCard />
 
       <ComparativeIntelligenceCard />
+
+      <ExternalLearningDashboard creatorId={user?.id ?? null} />
+
+      <PersonalizedTrendsCard />
 
       {latestScriptObj && latestScriptObj.is_published && (
         <div className="flex justify-end">

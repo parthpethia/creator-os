@@ -317,3 +317,155 @@ export type ComparativeIntelligenceStatsOut = {
   mode_performance: ModePerformanceOut[];
 };
 
+// ---------------------------------------------------------------------------
+// Sprint 7: Trend Intelligence
+// ---------------------------------------------------------------------------
+
+export type TrendSignalOut = {
+  id: UUID;
+  source: string;
+  topic: string;
+  description: string | null;
+  url: string | null;
+  trend_score: number;
+  momentum_score: number;
+  niche: string | null;
+  fetched_at: string;
+  expires_at: string | null;
+  metadata: Record<string, unknown>;
+};
+
+export type TrendRefreshResponse = {
+  status: "completed" | "partial" | "failed";
+  sources_attempted: string[];
+  sources_succeeded: string[];
+  sources_failed: string[];
+  total_signals_ingested: number;
+  errors: string[];
+};
+
+export type SourceHealthOut = {
+  source: string;
+  last_run_at: string | null;
+  last_success: boolean | null;
+  last_error: string | null;
+  signals_last_ingested: number;
+};
+
+export type TrendHealthOut = {
+  status: "healthy" | "degraded" | "stale" | "no_data";
+  total_active_signals: number;
+  freshest_signal_at: string | null;
+  sources: SourceHealthOut[];
+};
+
+// ---------------------------------------------------------------------------
+// Sprint 7 Phase 2: Trend-to-Creator Intelligence Matching
+// ---------------------------------------------------------------------------
+
+export type TrendMatchOut = {
+  id: UUID;
+  user_id: UUID;
+  trend_signal_id: UUID;
+  creator_profile_id: UUID | null;
+  relevance_score: number;
+  opportunity_score: number;
+  saturation_score: number;
+  dna_alignment_score: number;
+  audience_alignment_score: number;
+  strategic_reason: string;
+  recommended_content_format: string;
+  confidence_level: "low" | "medium" | "high";
+  trend_topic: string;
+  trend_source: string;
+  trend_score: number;
+  trend_url: string | null;
+  trend_fetched_at: string | null;
+  match_metadata: Record<string, unknown>;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type TrendMatchExplanationOut = {
+  match_id: UUID;
+  trend_topic: string;
+  trend_source: string;
+  relevance_score: number;
+  opportunity_score: number;
+  saturation_score: number;
+  dna_alignment_score: number;
+  audience_alignment_score: number;
+  strategic_reason: string;
+  recommended_content_format: string;
+  confidence_level: "low" | "medium" | "high";
+  niche_overlap_explanation: string;
+  tone_compatibility_explanation: string;
+  hook_alignment_explanation: string;
+  audience_fit_explanation: string;
+  format_rationale: string;
+  saturation_warning: string;
+  insufficient_data_warnings: string[];
+};
+
+export type TrendMatchRefreshResponse = {
+  status: "completed" | "partial" | "failed" | "no_data";
+  matches_generated: number;
+  matches_skipped_low_fit: number;
+  trends_evaluated: number;
+  creator_data_available: boolean;
+  audience_data_available: boolean;
+  confidence_summary: string;
+  errors: string[];
+};
+
+// ---------------------------------------------------------------------------
+// Sprint 7 Phase 3: Opportunity Expansion Engine
+// ---------------------------------------------------------------------------
+
+export type OpportunityExpansionOut = {
+  id: UUID;
+  trend_match_id: UUID;
+  user_id: UUID;
+  expansion_type: string;
+  angle_title: string;
+  hook_angle: string;
+  strategic_positioning: string;
+  differentiation_reason: string;
+  recommended_cta: string;
+  content_structure: Record<string, unknown>;
+  novelty_score: number;
+  saturation_risk: number;
+  alignment_score: number;
+  created_at: string | null;
+};
+
+export type OpportunityExpansionExplanationOut = {
+  expansion_id: UUID;
+  trend_match_id: UUID;
+  expansion_type: string;
+  angle_title: string;
+  why_this_angle: string;
+  differentiation_reason: string;
+  strategic_positioning: string;
+  novelty_score: number;
+  saturation_risk: number;
+  alignment_score: number;
+  dna_alignment_detail: string;
+  audience_fit_detail: string;
+  confidence_level: "low" | "medium" | "high";
+  warnings: string[];
+};
+
+export type OpportunityExpansionGenerateResponse = {
+  status: "completed" | "partial" | "failed" | "weak_dna";
+  expansions_generated: number;
+  generic_angles_filtered: number;
+  low_novelty_detected: number;
+  trend_match_id: UUID;
+  confidence_level: "low" | "medium" | "high";
+  confidence_summary: string;
+  warnings: string[];
+  errors: string[];
+};
+
+

@@ -26,6 +26,14 @@ class TelemetryEvent(StrEnum):
     DASHBOARD_LOAD_ERROR = "dashboard_load_error"
     SCRIPT_UPLOAD_FAILURE = "script_upload_failure"
     DNA_ANALYSIS_FAILURE = "dna_analysis_failure"
+    # Sprint 7: Trend Intelligence
+    TREND_INGESTION_STARTED = "trend_ingestion_started"
+    TREND_INGESTION_FAILED = "trend_ingestion_failed"
+    TREND_INGESTION_COMPLETED = "trend_ingestion_completed"
+    # Sprint 7 Phase 3: Opportunity Expansion
+    OPPORTUNITY_EXPANSION_GENERATED = "opportunity_expansions_generated"
+    LOW_NOVELTY_EXPANSION_DETECTED = "low_novelty_expansion_detected"
+    GENERIC_ANGLE_FILTERED = "generic_angle_filtered"
 
 
 # ---------------------------------------------------------------------------

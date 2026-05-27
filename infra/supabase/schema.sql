@@ -5,7 +5,8 @@
 create extension if not exists pgcrypto;
 
 -- Optional: helpful for text search and future embeddings.
-create extension if not exists pg_trgm;
+create schema if not exists extensions;
+create extension if not exists pg_trgm with schema extensions;
 
 -- 1) users
 -- Mirrors app-level profile fields while auth identity lives in auth.users.
@@ -93,17 +94,6 @@ create table if not exists public.generated_scripts (
 );
 
 -- Indexes for common queries in dashboard flow.
-create index if not exists idx_uploaded_scripts_user_created
-  on public.uploaded_scripts (user_id, created_at desc);
-
-create index if not exists idx_generated_ideas_user_created
-  on public.generated_ideas (user_id, created_at desc);
-
-create index if not exists idx_generated_scripts_user_created
-  on public.generated_scripts (user_id, created_at desc);
-
-create index if not exists idx_generated_scripts_idea_id
-  on public.generated_scripts (idea_id);
 
 -- 6) script_performance_snapshots
 -- Captures post-publication performance data to drive CreatorOS intelligence.
@@ -126,16 +116,12 @@ create table if not exists public.script_performance_snapshots (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_script_performance_snapshots_user
-  on public.script_performance_snapshots (user_id, created_at desc);
-
-create index if not exists idx_script_performance_snapshots_script
-  on public.script_performance_snapshots (generated_script_id);
 
 -- Generic updated_at trigger helper.
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -184,38 +170,38 @@ alter table public.script_performance_snapshots enable row level security;
 drop policy if exists users_owner_access on public.users;
 create policy users_owner_access on public.users
 for all
-using (auth.uid() = id)
-with check (auth.uid() = id);
+using ((select auth.uid()) = id)
+with check ((select auth.uid()) = id);
 
 drop policy if exists creator_profiles_owner_access on public.creator_profiles;
 create policy creator_profiles_owner_access on public.creator_profiles
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists uploaded_scripts_owner_access on public.uploaded_scripts;
 create policy uploaded_scripts_owner_access on public.uploaded_scripts
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists generated_ideas_owner_access on public.generated_ideas;
 create policy generated_ideas_owner_access on public.generated_ideas
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists generated_scripts_owner_access on public.generated_scripts;
 create policy generated_scripts_owner_access on public.generated_scripts
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists script_performance_snapshots_owner_access on public.script_performance_snapshots;
 create policy script_performance_snapshots_owner_access on public.script_performance_snapshots
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 -- 7) script_comparisons
 -- Tracks a synchronous 4-mode comparative generation session.
@@ -264,8 +250,17 @@ alter table public.script_comparisons
 create index if not exists idx_script_comparisons_user_created
   on public.script_comparisons (user_id, created_at desc);
 
+create index if not exists idx_script_comparisons_recommended_variant_id
+  on public.script_comparisons (recommended_variant_id);
+
+create index if not exists idx_script_comparisons_selected_variant_id
+  on public.script_comparisons (selected_variant_id);
+
 create index if not exists idx_comparison_variants_comparison_id
   on public.comparison_variants (comparison_id);
+
+create index if not exists idx_comparison_variants_generated_script_id
+  on public.comparison_variants (generated_script_id);
 
 -- updated_at trigger for script_comparisons
 drop trigger if exists trg_script_comparisons_updated_at on public.script_comparisons;
@@ -280,19 +275,19 @@ alter table public.comparison_variants enable row level security;
 drop policy if exists script_comparisons_owner_access on public.script_comparisons;
 create policy script_comparisons_owner_access on public.script_comparisons
 for all
-using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists comparison_variants_owner_access on public.comparison_variants;
 create policy comparison_variants_owner_access on public.comparison_variants
 for all
 using (
   comparison_id in (
-    select id from public.script_comparisons where user_id = auth.uid()
+    select id from public.script_comparisons where user_id = (select auth.uid())
   )
 )
 with check (
   comparison_id in (
-    select id from public.script_comparisons where user_id = auth.uid()
+    select id from public.script_comparisons where user_id = (select auth.uid())
   )
 );

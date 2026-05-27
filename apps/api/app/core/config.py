@@ -50,6 +50,7 @@ class Settings:
         self.openai_api_key = getenv("OPENAI_API_KEY", "")
         self.anthropic_api_key = getenv("ANTHROPIC_API_KEY", "")
         self.hf_api_key = getenv("HF_API_KEY", "")
+        self.google_api_key = getenv("GOOGLE_API_KEY", "")
 
         # --- Voice retrieval (Sprint 4) ---
         self.voice_similarity_threshold = float(
@@ -77,6 +78,27 @@ class Settings:
         self.use_voice_context = getenv(
             "USE_VOICE_CONTEXT", "true"
         ).lower() == "true"
+
+        # --- Sprint 8: Agent Orchestration ---
+        self.redis_url = getenv("REDIS_URL", "redis://localhost:6379/0")
+        self.celery_broker_url = getenv("CELERY_BROKER_URL", getenv("REDIS_URL", "redis://localhost:6379/0"))
+        self.celery_result_backend = getenv("CELERY_RESULT_BACKEND", getenv("REDIS_URL", "redis://localhost:6379/0"))
+
+        # Vector memory
+        self.vector_store_provider = getenv("VECTOR_STORE_PROVIDER", "pgvector")  # pgvector or external
+        self.pgvector_connection_string = getenv("PGVECTOR_CONNECTION_STRING", "")
+        self.external_vector_url = getenv("EXTERNAL_VECTOR_URL", "")
+        self.external_vector_api_key = getenv("EXTERNAL_VECTOR_API_KEY", "")
+
+        # Agent model routing
+        self.default_agent_model = getenv("DEFAULT_AGENT_MODEL", "gpt-4o-mini")
+        self.strategist_model = getenv("STRATEGIST_MODEL", getenv("DEFAULT_AGENT_MODEL", "gpt-4o-mini"))
+        self.scriptwriter_model = getenv("SCRIPTWRITER_MODEL", getenv("DEFAULT_AGENT_MODEL", "gpt-4o-mini"))
+        self.reviewer_model = getenv("REVIEWER_MODEL", getenv("DEFAULT_AGENT_MODEL", "gpt-4o-mini"))
+
+        # Telemetry
+        self.otel_enabled = getenv("OTEL_ENABLED", "false").lower() == "true"
+        self.otel_endpoint = getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
     @property
     def is_production(self) -> bool:
