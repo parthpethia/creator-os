@@ -23,6 +23,7 @@ class IdeaOut(EntityBase):
     category: str
     strategic_goal: str
     strategic_value_score: int
+    generation_source: str = "mock"
 
 
 class IdeasGenerateResponse(BaseModel):

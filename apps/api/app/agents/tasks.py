@@ -125,3 +125,24 @@ def evolve_strategies_from_outcomes():
     evolved = get_strategy_evolution().evolve_from_outcomes()
     quarantined = get_strategy_evolution().quarantine_weak_mutations()
     return {"evolution": evolved, "quarantined": quarantined}
+
+
+@celery_app.task(name="app.agents.tasks.sync_platform_analytics")
+def sync_platform_analytics():
+    """Scheduled task to pull platform engagement metrics and update performance snapshots."""
+    import asyncio
+    from app.services.platform_analytics_service import PlatformMetricsIngestionService
+
+    service = PlatformMetricsIngestionService()
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor() as pool:
+                result = pool.submit(asyncio.run, service.sync_all_connections()).result()
+        else:
+            result = loop.run_until_complete(service.sync_all_connections())
+    except RuntimeError:
+        result = asyncio.run(service.sync_all_connections())
+
+    return result

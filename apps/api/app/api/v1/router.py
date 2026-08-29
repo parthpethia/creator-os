@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import audience, dna, ideas, scripts, voice, performance, comparisons, telemetry, trends, trend_matching, opportunity_expansion, agents
+from app.api.v1.endpoints import audience, dna, ideas, scripts, voice, performance, comparisons, telemetry, trends, trend_matching, opportunity_expansion, agents, platform_auth
 
 router = APIRouter()
 
@@ -22,3 +22,4 @@ router.include_router(trends.router)
 router.include_router(trend_matching.router)
 router.include_router(opportunity_expansion.router)
 router.include_router(agents.router)
+router.include_router(platform_auth.router)

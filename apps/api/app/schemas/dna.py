@@ -21,6 +21,7 @@ class CreatorProfileOut(EntityBase):
     opportunity_gaps: list[str]
     creator_rules_summary: list[str]
     confidence_score: int
+    generation_source: str = "mock"
 
 
 class DnaAnalyzeResponse(BaseModel):

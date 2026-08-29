@@ -495,14 +495,17 @@ function MetricsPanel({ metrics }: { metrics: ExecutionMetricsSnapshot | null })
             </tr>
           </thead>
           <tbody>
-            {Object.entries(metrics.tools).map(([name, stats]) => (
-              <tr key={name} className="border-t border-zinc-800/60">
-                <td className="py-1 text-zinc-300">{name}</td>
-                <td>{stats.calls ?? 0}</td>
-                <td>{Math.round((stats.success_rate ?? 0) * 100)}%</td>
-                <td>{(stats.avg_ms ?? 0).toFixed(1)}</td>
-              </tr>
-            ))}
+            {Object.entries(metrics.tools).map(([name, rawStats]) => {
+              const stats = rawStats as { calls?: number; success_rate?: number; avg_ms?: number };
+              return (
+                <tr key={name} className="border-t border-zinc-800/60">
+                  <td className="py-1 text-zinc-300">{name}</td>
+                  <td>{stats.calls ?? 0}</td>
+                  <td>{Math.round((stats.success_rate ?? 0) * 100)}%</td>
+                  <td>{(stats.avg_ms ?? 0).toFixed(1)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

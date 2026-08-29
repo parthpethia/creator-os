@@ -320,6 +320,7 @@ export default function AutonomousWorkflowDetailPage() {
       {tab === "output" && <OutputView workflow={workflow} />}
       {tab === "replay" && (
         <ReplayView
+          workflowId={id}
           replayData={replayData}
           compareOtherId={compareOtherId}
           setCompareOtherId={setCompareOtherId}

@@ -61,6 +61,7 @@ class GeneratedScriptOut(EntityBase):
     strategic_alignment_score: int
     export_payload: dict[str, str]
     generation_status: str = "draft"
+    generation_source: str = "mock"
     # Sprint 4: Visible voice intelligence metadata
     voice_confidence_used: int = 0
     prior_script_count: int = 0

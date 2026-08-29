@@ -14,7 +14,7 @@ export default function AgentAnalyticsPage() {
   const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
   const [memory, setMemory] = useState<Record<string, unknown> | null>(null);
   const [reliability, setReliability] = useState<Record<string, unknown> | null>(null);
-  const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
+  const [metrics, setMetrics] = useState<any>(null);
 
   useEffect(() => {
     const load = async () => {
