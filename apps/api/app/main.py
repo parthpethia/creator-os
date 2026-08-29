@@ -2,30 +2,33 @@ import time
 import logging
 from collections import defaultdict
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
+from app.core.redis_client import get_redis_client, check_redis_health
 
 settings = get_settings()
 settings.validate_for_runtime()
+
+logger = logging.getLogger(__name__)
 
 # Sprint 8: Telemetry initialization
 if settings.otel_enabled:
     try:
         from app.core.telemetry import setup_telemetry
         setup_telemetry(service_name="creator-os-api")
-        logging.getLogger(__name__).info("OpenTelemetry initialized")
+        logger.info("OpenTelemetry initialized")
     except Exception as e:
-        logging.getLogger(__name__).warning(f"OpenTelemetry setup failed: {e}")
+        logger.warning(f"OpenTelemetry setup failed: {e}")
 
 # ---------------------------------------------------------------------------
-# Rate limiting (in-memory, per-IP)
+# Rate limiting (Redis-backed with in-memory fallback)
 # ---------------------------------------------------------------------------
 
 class _TokenBucket:
-    """Simple token-bucket rate limiter."""
+    """Simple in-memory token-bucket rate limiter for fallback."""
 
     def __init__(self, rate: float, capacity: int) -> None:
         self.rate = rate  # tokens per second
@@ -44,12 +47,42 @@ class _TokenBucket:
         return False
 
 
-# General limit: 60 req/min per IP
 _general_buckets: dict[str, _TokenBucket] = defaultdict(lambda: _TokenBucket(rate=1.0, capacity=60))
-# Expensive endpoints: 10 req/min per IP
 _expensive_buckets: dict[str, _TokenBucket] = defaultdict(lambda: _TokenBucket(rate=10.0 / 60.0, capacity=10))
 
-_EXPENSIVE_PATHS = {"/api/v1/dna/analyze", "/api/v1/ideas/generate", "/api/v1/scripts/generate", "/api/v1/scripts/upload", "/api/v1/voice/ingest", "/api/v1/trends/refresh", "/api/v1/agents/execute", "/api/v1/agents/workflow"}
+_EXPENSIVE_PATHS = {
+    "/api/v1/dna/analyze",
+    "/api/v1/ideas/generate",
+    "/api/v1/scripts/generate",
+    "/api/v1/scripts/upload",
+    "/api/v1/voice/ingest",
+    "/api/v1/trends/refresh",
+    "/api/v1/agents/execute",
+    "/api/v1/agents/workflow",
+}
+
+
+def _check_redis_rate_limit(client_ip: str, key_prefix: str, limit: int, window_seconds: int = 60) -> bool:
+    """Check rate limit using Redis fixed window counter.
+
+    Returns True if request is ALLOWED, False if EXCEEDED.
+    """
+    try:
+        r = get_redis_client()
+        if not r:
+            return True  # Fallback to in-memory
+
+        current_window = int(time.time() / window_seconds)
+        redis_key = f"rate_limit:{key_prefix}:{client_ip}:{current_window}"
+        pipe = r.pipeline()
+        pipe.incr(redis_key)
+        pipe.expire(redis_key, window_seconds + 5)
+        results = pipe.execute()
+        count = results[0]
+        return count <= limit
+    except Exception as exc:
+        logger.debug("Redis rate limit check error: %s", exc)
+        return True  # Fallback to in-memory if Redis error
 
 
 class RateLimitMiddleware:
@@ -59,29 +92,52 @@ class RateLimitMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-            
+
         client = scope.get("client")
         client_ip = client[0] if client else "unknown"
         path = scope.get("path", "")
-        
+
         # Fast-path OPTIONS requests to avoid rate-limiting preflights
         if scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
 
-        # Check expensive limit first
+        # 1. Check expensive path limit (10 req/min)
         if path in _EXPENSIVE_PATHS:
-            bucket = _expensive_buckets[client_ip]
-            if not bucket.consume():
+            allowed = _check_redis_rate_limit(client_ip, "exp", limit=10)
+            if allowed:
+                # Also consume from fallback bucket to sync state
+                _expensive_buckets[client_ip].consume()
+            else:
                 response = Response(
                     content='{"detail":"Rate limit exceeded. Please slow down."}',
                     status_code=429,
                     media_type="application/json",
                 )
                 return await response(scope, receive, send)
+        else:
+            # If Redis unavailable, rely on in-memory bucket
+            if get_redis_client() is None:
+                bucket = _expensive_buckets[client_ip]
+                if path in _EXPENSIVE_PATHS and not bucket.consume():
+                    response = Response(
+                        content='{"detail":"Rate limit exceeded. Please slow down."}',
+                        status_code=429,
+                        media_type="application/json",
+                    )
+                    return await response(scope, receive, send)
 
-        # General limit
-        bucket = _general_buckets[client_ip]
-        if not bucket.consume():
+        # 2. Check general limit (60 req/min)
+        allowed_gen = _check_redis_rate_limit(client_ip, "gen", limit=60)
+        if not allowed_gen:
+            response = Response(
+                content='{"detail":"Too many requests. Please try again shortly."}',
+                status_code=429,
+                media_type="application/json",
+            )
+            return await response(scope, receive, send)
+
+        bucket_gen = _general_buckets[client_ip]
+        if not bucket_gen.consume():
             response = Response(
                 content='{"detail":"Too many requests. Please try again shortly."}',
                 status_code=429,
@@ -110,17 +166,53 @@ app.add_middleware(
 )
 
 
-@app.get("/healthz")
-def healthz() -> dict[str, str]:
-    """Health check with shallow DB connectivity probe."""
+def _probe_supabase_health() -> bool:
     try:
         from app.repos.supabase_client import get_supabase_client
         client = get_supabase_client()
         client.client.table("users").select("id").limit(1).execute()
-        return {"status": "ok", "db": "connected"}
+        return True
     except Exception:
-        return {"status": "degraded", "db": "unreachable"}
+        return False
+
+
+@app.get("/healthz")
+def healthz() -> dict[str, str]:
+    """Health check with shallow DB connectivity probe."""
+    if _probe_supabase_health():
+        return {"status": "ok", "db": "connected"}
+    return {"status": "degraded", "db": "unreachable"}
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    """Detailed health check probing Supabase and Redis connectivity."""
+    sb_connected = _probe_supabase_health()
+    redis_connected = check_redis_health()
+
+    status_str = "ok" if (sb_connected and redis_connected) else "degraded"
+    return {
+        "status": status_str,
+        "supabase": "connected" if sb_connected else "unreachable",
+        "redis": "connected" if redis_connected else "unreachable",
+    }
+
+
+@app.get("/ready")
+def ready(response: Response) -> dict[str, Any]:
+    """Readiness probe checking Supabase and Redis connectivity."""
+    sb_ready = _probe_supabase_health()
+    redis_ready = check_redis_health()
+    is_ready = sb_ready and redis_ready
+
+    if not is_ready:
+        response.status_code = status.HTTP_530_SITE_IS_FROZEN if hasattr(status, "HTTP_530_SITE_IS_FROZEN") else 503
+
+    return {
+        "ready": is_ready,
+        "supabase": "ok" if sb_ready else "unreachable",
+        "redis": "ok" if redis_ready else "unreachable",
+    }
 
 
 app.include_router(v1_router, prefix=settings.api_v1_prefix)
-

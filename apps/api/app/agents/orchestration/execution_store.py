@@ -1,18 +1,26 @@
-"""Sprint 10: In-process workflow snapshots, versions, branches, and diffs.
+"""Sprint 10: Workflow snapshots, versions, branches, and diffs with Supabase persistence.
 
-Persists replay artifacts alongside the autonomous runtime (DB migration 00016
-for production persistence). Keeps orchestration core unchanged.
+Persists replay artifacts alongside the autonomous runtime using database migration 00016
+tables (workflow_snapshots, workflow_versions, workflow_branches, execution_diffs)
+with in-memory fallback.
 """
 from __future__ import annotations
 
 import difflib
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
+
+from app.repos.supabase_client import SupabaseRepoClient, RepositoryError
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_USER_ID = UUID("00000000-0000-0000-0000-000000000000")
 
 
 class BranchKind(str, Enum):
@@ -94,23 +102,47 @@ class ExecutionDiff:
 
 
 class WorkflowExecutionStore:
-    """Stores snapshots and branch lineage for replay/fork/compare."""
+    """Stores snapshots and branch lineage for replay/fork/compare with Supabase persistence."""
 
-    def __init__(self) -> None:
+    def __init__(self, client: SupabaseRepoClient | None = None) -> None:
+        self._db: SupabaseRepoClient | None = client
+        self._db_initialized = False
         self._snapshots: dict[UUID, WorkflowSnapshot] = {}
         self._by_run: dict[UUID, list[UUID]] = {}
         self._versions: dict[UUID, int] = {}
         self._branches: list[WorkflowBranch] = []
         self._diffs: dict[UUID, ExecutionDiff] = {}
 
+    @property
+    def db(self) -> SupabaseRepoClient | None:
+        if not self._db_initialized:
+            self._db_initialized = True
+            if self._db is None:
+                try:
+                    self._db = SupabaseRepoClient.from_settings()
+                except Exception as exc:
+                    logger.debug("Supabase client unavailable for execution_store: %s", exc)
+                    self._db = None
+        return self._db
+
+    def _ensure_user(self, user_id: UUID | None) -> UUID:
+        uid = user_id or SYSTEM_USER_ID
+        client = self.db
+        if client:
+            try:
+                client.ensure_user_row(uid)
+            except Exception:
+                pass
+        return uid
+
     def capture_from_run(self, run: Any) -> WorkflowSnapshot:
-        """Build snapshot from AutonomousRun."""
+        """Build snapshot from AutonomousRun and persist to Supabase."""
         from app.agents.orchestration.review_loop import ReviewThresholds
 
         version = self._versions.get(run.id, 0) + 1
         self._versions[run.id] = version
 
-        thresholds = run.thresholds
+        thresholds = getattr(run, "thresholds", None)
         if isinstance(thresholds, ReviewThresholds):
             thresh_dict = {
                 "approve_min": thresholds.approve_min,
@@ -163,20 +195,153 @@ class WorkflowExecutionStore:
         )
         self._snapshots[snap.id] = snap
         self._by_run.setdefault(run.id, []).append(snap.id)
+
+        # Persist snapshot to Supabase
+        client = self.db
+        if client:
+            try:
+                creator_id = getattr(run, "creator_id", None)
+                user_id = self._ensure_user(creator_id)
+                # First version row
+                version_id = uuid4()
+                client.client.table("workflow_versions").upsert({
+                    "id": str(version_id),
+                    "workflow_run_id": str(run.id),
+                    "user_id": str(user_id),
+                    "version_number": version,
+                    "snapshot_id": str(snap.id),
+                }, on_conflict="workflow_run_id,version_number").execute()
+
+                # Snapshot row
+                client.client.table("workflow_snapshots").insert({
+                    "id": str(snap.id),
+                    "workflow_run_id": str(run.id),
+                    "user_id": str(user_id),
+                    "version_id": str(version_id),
+                    "goal": snap.goal,
+                    "state": snap.state,
+                    "context": snap.context,
+                    "final_output": snap.final_output,
+                    "events": snap.events,
+                    "messages": snap.messages,
+                    "budget": snap.budget,
+                    "thresholds": snap.thresholds,
+                    "lineage": snap.lineage,
+                    "captured_at": snap.captured_at.isoformat(),
+                }).execute()
+            except Exception as exc:
+                logger.warning("Failed to persist snapshot %s to Supabase: %s", snap.id, exc)
+
         return snap
 
     def get_snapshot(self, snapshot_id: UUID) -> WorkflowSnapshot | None:
-        return self._snapshots.get(snapshot_id)
+        if snapshot_id in self._snapshots:
+            return self._snapshots[snapshot_id]
+
+        client = self.db
+        if client:
+            try:
+                res = client.client.table("workflow_snapshots").select("*").eq("id", str(snapshot_id)).execute()
+                if res.data:
+                    row = res.data[0]
+                    snap = WorkflowSnapshot(
+                        id=UUID(row["id"]),
+                        workflow_run_id=UUID(row["workflow_run_id"]),
+                        goal=row["goal"],
+                        state=row["state"],
+                        context=row.get("context", {}),
+                        final_output=row.get("final_output"),
+                        events=row.get("events", []),
+                        messages=row.get("messages", []),
+                        budget=row.get("budget", {}),
+                        thresholds=row.get("thresholds", {}),
+                        lineage=row.get("lineage", {}),
+                        captured_at=datetime.fromisoformat(row["captured_at"]),
+                    )
+                    self._snapshots[snap.id] = snap
+                    return snap
+            except Exception as exc:
+                logger.warning("Failed to fetch snapshot %s from Supabase: %s", snapshot_id, exc)
+        return None
 
     def latest_snapshot(self, workflow_run_id: UUID) -> WorkflowSnapshot | None:
         ids = self._by_run.get(workflow_run_id, [])
-        if not ids:
-            return None
-        return self._snapshots[ids[-1]]
+        if ids:
+            return self._snapshots[ids[-1]]
+
+        client = self.db
+        if client:
+            try:
+                res = (
+                    client.client.table("workflow_snapshots")
+                    .select("*")
+                    .eq("workflow_run_id", str(workflow_run_id))
+                    .order("captured_at", desc=True)
+                    .limit(1)
+                    .execute()
+                )
+                if res.data:
+                    row = res.data[0]
+                    snap = WorkflowSnapshot(
+                        id=UUID(row["id"]),
+                        workflow_run_id=UUID(row["workflow_run_id"]),
+                        goal=row["goal"],
+                        state=row["state"],
+                        context=row.get("context", {}),
+                        final_output=row.get("final_output"),
+                        events=row.get("events", []),
+                        messages=row.get("messages", []),
+                        budget=row.get("budget", {}),
+                        thresholds=row.get("thresholds", {}),
+                        lineage=row.get("lineage", {}),
+                        captured_at=datetime.fromisoformat(row["captured_at"]),
+                    )
+                    self._snapshots[snap.id] = snap
+                    self._by_run.setdefault(workflow_run_id, []).append(snap.id)
+                    return snap
+            except Exception as exc:
+                logger.warning("Failed to fetch latest snapshot for %s from Supabase: %s", workflow_run_id, exc)
+
+        return None
 
     def list_versions(self, workflow_run_id: UUID) -> list[dict[str, Any]]:
         ids = self._by_run.get(workflow_run_id, [])
-        return [self._snapshots[sid].to_dict() for sid in ids if sid in self._snapshots]
+        if ids:
+            return [self._snapshots[sid].to_dict() for sid in ids if sid in self._snapshots]
+
+        client = self.db
+        if client:
+            try:
+                res = (
+                    client.client.table("workflow_snapshots")
+                    .select("*")
+                    .eq("workflow_run_id", str(workflow_run_id))
+                    .order("captured_at", desc=False)
+                    .execute()
+                )
+                if res.data:
+                    return [
+                        {
+                            "id": row["id"],
+                            "workflow_run_id": row["workflow_run_id"],
+                            "goal": row["goal"],
+                            "state": row["state"],
+                            "context": row.get("context", {}),
+                            "final_output": row.get("final_output"),
+                            "events": row.get("events", []),
+                            "messages": row.get("messages", []),
+                            "budget": row.get("budget", {}),
+                            "thresholds": row.get("thresholds", {}),
+                            "lineage": row.get("lineage", {}),
+                            "captured_at": row["captured_at"],
+                            "version_number": idx + 1,
+                        }
+                        for idx, row in enumerate(res.data)
+                    ]
+            except Exception as exc:
+                logger.warning("Failed to list snapshot versions for %s from Supabase: %s", workflow_run_id, exc)
+
+        return []
 
     def register_branch(
         self,
@@ -198,10 +363,28 @@ class WorkflowExecutionStore:
             overrides=overrides or {},
         )
         self._branches.append(branch)
+
+        client = self.db
+        if client:
+            try:
+                user_id = self._ensure_user(None)
+                client.client.table("workflow_branches").insert({
+                    "id": str(branch.id),
+                    "root_workflow_run_id": str(root_id),
+                    "parent_workflow_run_id": str(parent_id) if parent_id else None,
+                    "child_workflow_run_id": str(child_id),
+                    "user_id": str(user_id),
+                    "branch_kind": kind.value,
+                    "fork_from_event_index": fork_from_event_index,
+                    "overrides": overrides or {},
+                }).execute()
+            except Exception as exc:
+                logger.warning("Failed to register branch %s in Supabase: %s", branch.id, exc)
+
         return branch
 
     def branch_lineage(self, root_id: UUID) -> list[dict[str, Any]]:
-        return [
+        local = [
             {
                 "id": str(b.id),
                 "root_workflow_run_id": str(b.root_workflow_run_id),
@@ -215,10 +398,30 @@ class WorkflowExecutionStore:
             for b in self._branches
             if b.root_workflow_run_id == root_id or b.child_workflow_run_id == root_id
         ]
+        if local:
+            return local
+
+        client = self.db
+        if client:
+            try:
+                res = (
+                    client.client.table("workflow_branches")
+                    .select("*")
+                    .or_(f"root_workflow_run_id.eq.{root_id},child_workflow_run_id.eq.{root_id}")
+                    .execute()
+                )
+                if res.data:
+                    return res.data
+            except Exception as exc:
+                logger.warning("Failed to fetch branch lineage for %s from Supabase: %s", root_id, exc)
+
+        return []
 
     def compare_snapshots(self, base_id: UUID, compare_id: UUID) -> ExecutionDiff:
-        base = self._snapshots[base_id]
-        other = self._snapshots[compare_id]
+        base = self.get_snapshot(base_id)
+        other = self.get_snapshot(compare_id)
+        if not base or not other:
+            raise ValueError("Snapshots not found for comparison")
 
         base_events = [e.get("event_type") for e in base.events]
         other_events = [e.get("event_type") for e in other.events]
@@ -270,10 +473,53 @@ class WorkflowExecutionStore:
             quality_delta=quality_delta,
         )
         self._diffs[diff.id] = diff
+
+        client = self.db
+        if client:
+            try:
+                user_id = self._ensure_user(None)
+                client.client.table("execution_diffs").insert({
+                    "id": str(diff.id),
+                    "base_snapshot_id": str(base_id),
+                    "compare_snapshot_id": str(compare_id),
+                    "user_id": str(user_id),
+                    "diff_summary": diff.diff_summary,
+                    "event_diff": diff.event_diff,
+                    "output_diff": diff.output_diff,
+                    "cost_delta_usd": diff.cost_delta_usd,
+                    "quality_delta": diff.quality_delta,
+                }).execute()
+            except Exception as exc:
+                logger.warning("Failed to persist execution diff %s to Supabase: %s", diff.id, exc)
+
         return diff
 
     def get_diff(self, diff_id: UUID) -> ExecutionDiff | None:
-        return self._diffs.get(diff_id)
+        if diff_id in self._diffs:
+            return self._diffs[diff_id]
+
+        client = self.db
+        if client:
+            try:
+                res = client.client.table("execution_diffs").select("*").eq("id", str(diff_id)).execute()
+                if res.data:
+                    row = res.data[0]
+                    diff = ExecutionDiff(
+                        id=UUID(row["id"]),
+                        base_snapshot_id=UUID(row["base_snapshot_id"]),
+                        compare_snapshot_id=UUID(row["compare_snapshot_id"]),
+                        diff_summary=row.get("diff_summary", {}),
+                        event_diff=row.get("event_diff", {}),
+                        output_diff=row.get("output_diff", {}),
+                        cost_delta_usd=float(row.get("cost_delta_usd", 0)),
+                        quality_delta=float(row["quality_delta"]) if row.get("quality_delta") is not None else None,
+                    )
+                    self._diffs[diff.id] = diff
+                    return diff
+            except Exception as exc:
+                logger.warning("Failed to fetch execution diff %s from Supabase: %s", diff_id, exc)
+
+        return None
 
     def replay_payload(self, workflow_run_id: UUID) -> dict[str, Any] | None:
         snap = self.latest_snapshot(workflow_run_id)

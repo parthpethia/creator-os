@@ -2,14 +2,86 @@ import asyncio
 import json
 import logging
 from uuid import UUID
+from contextvars import ContextVar
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+
+from app.core.dependencies import get_current_user_id, _verify_access_token
+from app.core.idempotency import enforce_idempotency
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+
+_agent_user_id: ContextVar[UUID | None] = ContextVar("agent_user_id", default=None)
+
+
+async def _require_agent_user(user_id: Annotated[UUID, Depends(get_current_user_id)]) -> UUID:
+    _agent_user_id.set(user_id)
+    return user_id
+
+
+def _authenticated_user_id() -> UUID:
+    user_id = _agent_user_id.get()
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Missing authenticated user")
+    return user_id
+
+
+def _bind_identity(payload: Any) -> UUID:
+    """Reject mismatched identity fields and bind all identities to the JWT subject."""
+    user_id = _authenticated_user_id()
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            for field in ("creator_id", "tenant_id"):
+                if field in value and value[field] is not None and UUID(str(value[field])) != user_id:
+                    raise HTTPException(status_code=403, detail=f"{field} does not match authenticated user")
+                if field in value:
+                    value[field] = user_id
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    if hasattr(payload, "model_dump"):
+        visit(payload.__dict__)
+        for field in ("creator_id", "tenant_id"):
+            if hasattr(payload, field):
+                setattr(payload, field, user_id)
+    else:
+        visit(payload)
+    return user_id
+
+
+def _require_workflow_owner(workflow_id: UUID, user_id: UUID) -> Any:
+    """Authorize workflow access for both orchestration runtimes."""
+    from app.agents.factory import get_orchestrator
+    run = get_orchestrator()._runs.get(workflow_id)
+    if run is not None:
+        return _require_owned(run, user_id, "workflow")
+    runtime = _ensure_autonomous_runtime()
+    run = runtime.get_run(workflow_id)
+    return _require_owned(run, user_id, "workflow")
+
+def _require_owned(resource: Any, user_id: UUID, label: str = "resource") -> Any:
+    """Ensure an in-memory resource belongs to the authenticated creator."""
+    if resource is None:
+        raise HTTPException(status_code=404, detail=f"{label.title()} not found")
+    owner = getattr(resource, "creator_id", None) or getattr(resource, "user_id", None)
+    if owner is None or UUID(str(owner)) != user_id:
+        raise HTTPException(status_code=404, detail=f"{label.title()} not found")
+    return resource
+
+
+router = APIRouter(
+    prefix="/agents",
+    tags=["agents"],
+    dependencies=[Depends(_require_agent_user)],
+)
 
 
 class ExecuteGoalRequest(BaseModel):
@@ -18,6 +90,7 @@ class ExecuteGoalRequest(BaseModel):
     creator_id: UUID | None = None
     workflow_template: str | None = None
     platform: str | None = None
+    idempotency_key: str | None = None
 
 
 class ExecuteGoalResponse(BaseModel):
@@ -76,7 +149,9 @@ class WorkflowListResponse(BaseModel):
 
 
 @router.post("/execute", response_model=ExecuteGoalResponse)
-async def execute_goal(request: ExecuteGoalRequest):
+async def execute_goal(request: ExecuteGoalRequest, raw_request: Request):
+    user_id = _bind_identity(request)
+    enforce_idempotency(raw_request, idempotency_key=request.idempotency_key)
     """Submit a goal for autonomous agent execution.
 
     The orchestrator will plan tasks, assign agents, and execute the workflow.
@@ -127,7 +202,9 @@ async def execute_goal(request: ExecuteGoalRequest):
 
 
 @router.post("/workflow", response_model=ExecuteGoalResponse)
-async def submit_workflow(request: ExecuteGoalRequest):
+async def submit_workflow(request: ExecuteGoalRequest, raw_request: Request):
+    user_id = _bind_identity(request)
+    enforce_idempotency(raw_request, idempotency_key=request.idempotency_key)
     """Submit a goal using the workflow planner (alias for /execute without template)."""
     from app.agents.factory import get_orchestrator
 
@@ -143,6 +220,7 @@ async def submit_workflow(request: ExecuteGoalRequest):
 
 @router.get("/status/{workflow_id}", response_model=WorkflowStatusResponse)
 async def get_workflow_status(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     """Get the current status of a workflow run."""
     from app.agents.factory import get_orchestrator
 
@@ -157,6 +235,7 @@ async def get_workflow_status(workflow_id: UUID):
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowDetailResponse)
 async def get_workflow_detail(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     """Get detailed information about a workflow including tasks and events."""
     from app.agents.factory import get_orchestrator
 
@@ -175,7 +254,8 @@ async def list_workflows(limit: int = 50):
     from app.agents.factory import get_orchestrator
 
     orchestrator = get_orchestrator()
-    runs = orchestrator.get_all_runs(limit=limit)
+    user_id = _authenticated_user_id()
+    runs = [r for r in orchestrator.get_all_runs(limit=limit * 2) if r.get("creator_id") == str(user_id)][:limit]
 
     return WorkflowListResponse(
         workflows=[WorkflowStatusResponse(**r) for r in runs],
@@ -185,6 +265,7 @@ async def list_workflows(limit: int = 50):
 
 @router.post("/retry/{workflow_id}", response_model=RetryResponse)
 async def retry_workflow(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     """Retry a failed or paused workflow."""
     from app.agents.factory import get_orchestrator
 
@@ -202,6 +283,7 @@ async def retry_workflow(workflow_id: UUID):
 
 @router.post("/cancel/{workflow_id}", response_model=RetryResponse)
 async def cancel_workflow(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     """Cancel a running workflow."""
     from app.agents.factory import get_orchestrator
 
@@ -216,6 +298,7 @@ async def cancel_workflow(workflow_id: UUID):
 
 @router.get("/traces/{workflow_id}", response_model=TraceResponse)
 async def get_workflow_traces(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     """Get execution trace events for a workflow."""
     from app.agents.factory import get_orchestrator
 
@@ -304,6 +387,7 @@ class AutonomousSubmitRequest(BaseModel):
     platform: str | None = None
     max_revisions: int | None = None
     approve_min: float | None = None
+    idempotency_key: str | None = None
 
 
 class AutonomousSubmitResponse(BaseModel):
@@ -360,7 +444,9 @@ def _ensure_autonomous_runtime():
 
 
 @router.post("/autonomous/submit", response_model=AutonomousSubmitResponse)
-async def submit_autonomous_workflow(request: AutonomousSubmitRequest):
+async def submit_autonomous_workflow(request: AutonomousSubmitRequest, raw_request: Request):
+    user_id = _bind_identity(request)
+    enforce_idempotency(raw_request, idempotency_key=request.idempotency_key)
     """Submit a goal for the full autonomous workflow with revision loops."""
     from app.agents.orchestration.review_loop import ReviewThresholds
     from app.agents.policy import WorkflowBudget
@@ -394,6 +480,7 @@ async def submit_autonomous_workflow(request: AutonomousSubmitRequest):
 
 @router.get("/autonomous/status/{workflow_id}")
 async def get_autonomous_status(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     run = runtime.get_run(workflow_id)
     if not run:
@@ -404,11 +491,13 @@ async def get_autonomous_status(workflow_id: UUID):
 @router.get("/autonomous/workflows")
 async def list_autonomous_workflows(limit: int = 50):
     runtime = _ensure_autonomous_runtime()
-    return {"workflows": runtime.list_runs(limit=limit)}
+    user_id = _authenticated_user_id()
+    return {"workflows": [r for r in runtime.list_runs(limit=limit * 2) if r.get("creator_id") == str(user_id)][:limit]}
 
 
 @router.get("/autonomous/{workflow_id}/events")
 async def get_autonomous_events(workflow_id: UUID, limit: int = 200):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     run = runtime.get_run(workflow_id)
     if not run:
@@ -418,6 +507,7 @@ async def get_autonomous_events(workflow_id: UUID, limit: int = 200):
 
 @router.get("/autonomous/{workflow_id}/messages")
 async def get_autonomous_messages(workflow_id: UUID, limit: int = 200):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     run = runtime.get_run(workflow_id)
     if not run:
@@ -439,6 +529,7 @@ async def get_autonomous_messages(workflow_id: UUID, limit: int = 200):
 
 @router.post("/approve/{workflow_id}", response_model=ApprovalDecisionResponse)
 async def approve_workflow(workflow_id: UUID, request: ApprovalDecisionRequest | None = None):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     payload = request.feedback if request else None
     success = await runtime.approve(workflow_id, decision=True, feedback=payload)
@@ -454,6 +545,7 @@ async def approve_workflow(workflow_id: UUID, request: ApprovalDecisionRequest |
 
 @router.post("/reject/{workflow_id}", response_model=ApprovalDecisionResponse)
 async def reject_workflow(workflow_id: UUID, request: ApprovalDecisionRequest | None = None):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     payload = request.feedback if request else None
     success = await runtime.approve(workflow_id, decision=False, feedback=payload)
@@ -469,6 +561,7 @@ async def reject_workflow(workflow_id: UUID, request: ApprovalDecisionRequest | 
 
 @router.post("/autonomous/cancel/{workflow_id}")
 async def cancel_autonomous(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     runtime = _ensure_autonomous_runtime()
     success = await runtime.cancel(workflow_id)
     if not success:
@@ -528,6 +621,10 @@ async def list_policy_decisions(limit: int = 100):
 
 @router.get("/memory/retrieve")
 async def memory_retrieve(query: str, creator_id: UUID | None = None, limit: int = 8):
+    user_id = _authenticated_user_id()
+    if creator_id is not None and creator_id != user_id:
+        raise HTTPException(status_code=403, detail="creator_id does not match authenticated user")
+    creator_id = user_id
     from app.agents.shared.memory.influence import get_memory_influence_service
 
     service = get_memory_influence_service()
@@ -581,6 +678,7 @@ class FeedbackIngestRequest(BaseModel):
     feedback_type: str = "manual"
     metrics: dict[str, Any] = {}
     comment: str | None = None
+    idempotency_key: str | None = None
 
 
 def _replay_fork_service():
@@ -591,6 +689,7 @@ def _replay_fork_service():
 
 @router.post("/replay/{workflow_id}")
 async def replay_workflow(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     try:
         payload = _replay_fork_service().replay(workflow_id)
     except ValueError as exc:
@@ -602,6 +701,7 @@ async def replay_workflow(workflow_id: UUID):
 
 @router.post("/fork/{workflow_id}")
 async def fork_workflow(workflow_id: UUID, request: ForkWorkflowRequest):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     try:
         child_id = await _replay_fork_service().fork(
             workflow_id,
@@ -616,6 +716,7 @@ async def fork_workflow(workflow_id: UUID, request: ForkWorkflowRequest):
 
 @router.get("/compare/{workflow_id}")
 async def compare_workflows(workflow_id: UUID, other_workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     try:
         return _replay_fork_service().compare(workflow_id, other_workflow_id)
     except ValueError as exc:
@@ -624,16 +725,19 @@ async def compare_workflows(workflow_id: UUID, other_workflow_id: UUID):
 
 @router.get("/workflow/versions/{workflow_id}")
 async def workflow_versions(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     return {"versions": _replay_fork_service().versions(workflow_id)}
 
 
 @router.get("/workflow/lineage/{workflow_id}")
 async def workflow_lineage(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     return {"branches": _replay_fork_service().lineage(workflow_id)}
 
 
 @router.get("/costs/{workflow_id}")
 async def workflow_costs(workflow_id: UUID):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     from app.agents.governance.cost_governance import get_cost_governance
 
     costs = get_cost_governance().get_workflow_costs(workflow_id)
@@ -675,7 +779,9 @@ async def memory_prune_preview(min_trust: float = 0.25):
 
 
 @router.post("/feedback")
-async def ingest_feedback(request: FeedbackIngestRequest):
+async def ingest_feedback(request: FeedbackIngestRequest, raw_request: Request):
+    user_id = _bind_identity(request)
+    enforce_idempotency(raw_request, idempotency_key=request.idempotency_key)
     from app.agents.learning.outcomes import get_outcome_learning
 
     entry = get_outcome_learning().record_feedback(
@@ -708,6 +814,7 @@ async def reliability_diagnostics():
 
 @router.post("/reliability/recover/{workflow_id}")
 async def recover_workflow(workflow_id: UUID, cancel: bool = True):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     from app.agents.reliability.diagnostics import get_reliability_diagnostics
 
     runtime = _ensure_autonomous_runtime()
@@ -872,6 +979,7 @@ class OutcomeIngestRequest(BaseModel):
 
 @router.post("/outcomes/ingest")
 async def ingest_outcomes(request: OutcomeIngestRequest):
+    user_id = _bind_identity(request)
     from app.agents.feedback.ingestion import get_feedback_ingestion
     from app.agents.feedback.schemas import IngestPayload, Platform
 
@@ -926,13 +1034,15 @@ async def get_content_outcome(outcome_id: UUID):
     from app.agents.feedback.publishing import get_publishing_pipeline
 
     outcome = get_publishing_pipeline().get(outcome_id)
-    if not outcome:
-        raise HTTPException(status_code=404, detail="Outcome not found")
-    return outcome.to_dict()
+    _require_owned(outcome, _authenticated_user_id(), "outcome")
 
 
 @router.get("/creator/profile/{creator_id}")
 async def get_creator_intelligence_profile(creator_id: UUID):
+    user_id = _authenticated_user_id()
+    if creator_id != user_id:
+        raise HTTPException(status_code=404, detail="Creator profile not found")
+    creator_id = user_id
     from app.agents.creator_intelligence.profiles import get_creator_intelligence
 
     profile = get_creator_intelligence().get_or_create(creator_id)
@@ -941,6 +1051,10 @@ async def get_creator_intelligence_profile(creator_id: UUID):
 
 @router.get("/audience/insights/{creator_id}")
 async def get_audience_insights(creator_id: UUID):
+    user_id = _authenticated_user_id()
+    if creator_id != user_id:
+        raise HTTPException(status_code=404, detail="Audience profile not found")
+    creator_id = user_id
     from app.agents.audience.intelligence import get_audience_intelligence
 
     return get_audience_intelligence().insights(creator_id)
@@ -982,6 +1096,7 @@ async def business_intelligence_dashboard():
 
 @router.post("/recover/{workflow_id}")
 async def recover_workflow_autonomous(workflow_id: UUID, cancel: bool = False, reroute: bool = True):
+    _require_workflow_owner(workflow_id, _authenticated_user_id())
     from app.agents.reliability.self_healing import get_self_healing_reliability
 
     runtime = _ensure_autonomous_runtime()

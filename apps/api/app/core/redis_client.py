@@ -1,53 +1,77 @@
-import redis.asyncio as aioredis
+"""Redis connection client and health provider.
+
+Provides a unified Redis client (using settings.redis_url) with fallback and connection checks.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
 import redis
-from functools import lru_cache
+from redis.asyncio import Redis as AsyncRedis
+
 from app.core.config import get_settings
 
+logger = logging.getLogger(__name__)
 
-@lru_cache
-def get_redis_sync() -> redis.Redis:
-    settings = get_settings()
-    return redis.from_url(settings.redis_url, decode_responses=True)
-
-
-@lru_cache
-def get_redis_async() -> aioredis.Redis:
-    settings = get_settings()
-    return aioredis.from_url(settings.redis_url, decode_responses=True)
+_sync_redis_client: redis.Redis | None = None
+_async_redis_client: AsyncRedis | None = None
 
 
-class RedisSessionStore:
-    """Short-term session/workflow state stored in Redis with TTL."""
-
-    def __init__(self, redis_client: aioredis.Redis | None = None, prefix: str = "agent:", ttl: int = 3600):
-        self._redis = redis_client or get_redis_async()
-        self._prefix = prefix
-        self._ttl = ttl
-
-    async def set(self, key: str, value: str, ttl: int | None = None) -> None:
-        await self._redis.set(f"{self._prefix}{key}", value, ex=ttl or self._ttl)
-
-    async def get(self, key: str) -> str | None:
-        return await self._redis.get(f"{self._prefix}{key}")
-
-    async def delete(self, key: str) -> None:
-        await self._redis.delete(f"{self._prefix}{key}")
-
-    async def exists(self, key: str) -> bool:
-        return bool(await self._redis.exists(f"{self._prefix}{key}"))
-
-    async def set_json(self, key: str, data: dict, ttl: int | None = None) -> None:
-        import json
-        await self.set(key, json.dumps(data, default=str), ttl)
-
-    async def get_json(self, key: str) -> dict | None:
-        import json
-        raw = await self.get(key)
-        if raw is None:
+def get_redis_client() -> redis.Redis | None:
+    """Return a synchronous Redis client instance."""
+    global _sync_redis_client
+    if _sync_redis_client is None:
+        settings = get_settings()
+        try:
+            _sync_redis_client = redis.from_url(
+                settings.redis_url,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+                decode_responses=True,
+            )
+        except Exception as exc:
+            logger.debug("Failed to initialize Redis client: %s", exc)
             return None
-        return json.loads(raw)
+    return _sync_redis_client
 
-    async def push_event(self, channel: str, event: dict) -> None:
-        """Publish event for real-time subscribers."""
-        import json
-        await self._redis.publish(f"{self._prefix}events:{channel}", json.dumps(event, default=str))
+
+def get_async_redis_client() -> AsyncRedis | None:
+    """Return an asynchronous Redis client instance."""
+    global _async_redis_client
+    if _async_redis_client is None:
+        settings = get_settings()
+        try:
+            _async_redis_client = AsyncRedis.from_url(
+                settings.redis_url,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+                decode_responses=True,
+            )
+        except Exception as exc:
+            logger.debug("Failed to initialize async Redis client: %s", exc)
+            return None
+    return _async_redis_client
+
+
+def check_redis_health() -> bool:
+    """Ping Redis server to check connectivity."""
+    try:
+        client = get_redis_client()
+        if client and client.ping():
+            return True
+    except Exception as exc:
+        logger.debug("Redis ping failed: %s", exc)
+    return False
+
+
+async def check_async_redis_health() -> bool:
+    """Ping Redis server asynchronously."""
+    try:
+        client = get_async_redis_client()
+        if client:
+            res = await client.ping()
+            return bool(res)
+    except Exception as exc:
+        logger.debug("Async Redis ping failed: %s", exc)
+    return False

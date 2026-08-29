@@ -28,21 +28,22 @@ def _get_jwks_client() -> PyJWKClient:
 async def get_current_user_id(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> UUID:
-    settings = get_settings()
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing bearer token",
         )
-    token = authorization.split(" ", 1)[1].strip()
+    return _verify_access_token(authorization.split(" ", 1)[1].strip())
 
+
+def _verify_access_token(token: str) -> UUID:
+    """Verify a Supabase JWT and return its subject UUID."""
+    settings = get_settings()
     try:
-        # Peek at the token header to decide verification strategy.
         header = jwt.get_unverified_header(token)
         algorithm = header.get("alg", "HS256")
 
         if algorithm in ("ES256", "RS256", "EdDSA") and header.get("kid"):
-            # New asymmetric JWT Signing Keys — verify via JWKS public key.
             jwks_client = _get_jwks_client()
             signing_key = jwks_client.get_signing_key_from_jwt(token)
             payload = jwt.decode(
@@ -52,7 +53,6 @@ async def get_current_user_id(
                 options={"verify_aud": False},
             )
         else:
-            # Legacy HS256 — verify with the shared JWT secret.
             if not settings.supabase_jwt_secret:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
