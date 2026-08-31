@@ -27,8 +27,14 @@ jobs:
           pip install -e "./apps/api[test]"
 
       - name: Run Pytest
+        env:
+          SUPABASE_URL: https://mock-project.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: mock-service-role-key-for-ci-testing
+          SUPABASE_JWT_SECRET: mock-jwt-secret-key-for-ci-testing-32-chars
+          ENVIRONMENT: test
         run: |
           python -m pytest apps/api/tests
+
 
 
   frontend-checks:
