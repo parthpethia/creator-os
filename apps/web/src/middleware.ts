@@ -17,33 +17,41 @@ function isAuthRoute(pathname: string): boolean {
 }
 
 export async function middleware(request: NextRequest) {
-  const { supabase, response } = createMiddlewareSupabaseClient(request);
-
-  // Refresh the session — this is the primary purpose of the middleware.
-  // Even if the user isn't accessing a protected route, we want to keep
-  // their session alive so subsequent client-side calls work.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
   const { pathname } = request.nextUrl;
 
-  // Unauthenticated users trying to access dashboard → redirect to login
-  if (!user && isDashboardRoute(pathname)) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/auth/login";
-    loginUrl.searchParams.set("redirect", pathname);
-    return NextResponse.redirect(loginUrl);
-  }
+  try {
+    const { supabase, response } = createMiddlewareSupabaseClient(request);
 
-  // Authenticated users trying to access auth pages → redirect to dashboard
-  if (user && isAuthRoute(pathname)) {
-    const dashboardUrl = request.nextUrl.clone();
-    dashboardUrl.pathname = "/dashboard";
-    return NextResponse.redirect(dashboardUrl);
-  }
+    if (!supabase) {
+      // If Supabase is unconfigured or unavailable, allow navigation without auth redirects
+      return response;
+    }
 
-  return response;
+    // Refresh auth session
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    // Unauthenticated users trying to access dashboard → redirect to login
+    if (!user && isDashboardRoute(pathname)) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/auth/login";
+      loginUrl.searchParams.set("redirect", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+
+    // Authenticated users trying to access auth pages → redirect to dashboard
+    if (user && isAuthRoute(pathname)) {
+      const dashboardUrl = request.nextUrl.clone();
+      dashboardUrl.pathname = "/dashboard";
+      return NextResponse.redirect(dashboardUrl);
+    }
+
+    return response;
+  } catch (error) {
+    console.error("Routing Middleware invocation error (bypassing auth check):", error);
+    return NextResponse.next({ request });
+  }
 }
 
 export const config = {

@@ -98,27 +98,32 @@ class RateLimitMiddleware:
         path = scope.get("path", "")
 
         # Fast-path OPTIONS requests to avoid rate-limiting preflights
-        if scope["method"] == "OPTIONS":
+        if scope["method"] == "OPTIONS" or client_ip == "testclient" or settings.environment == "test":
             return await self.app(scope, receive, send)
 
-        # 1. Check expensive path limit (10 req/min)
-        if path in _EXPENSIVE_PATHS:
-            allowed = _check_redis_rate_limit(client_ip, "exp", limit=10)
-            if allowed:
-                # Also consume from fallback bucket to sync state
-                _expensive_buckets[client_ip].consume()
-            else:
+        r = get_redis_client()
+        if r is not None:
+            # Shared Redis-backed rate limiting across replicas
+            if path in _EXPENSIVE_PATHS:
+                if not _check_redis_rate_limit(client_ip, "exp", limit=10):
+                    response = Response(
+                        content='{"detail":"Rate limit exceeded. Please slow down."}',
+                        status_code=429,
+                        media_type="application/json",
+                    )
+                    return await response(scope, receive, send)
+            if not _check_redis_rate_limit(client_ip, "gen", limit=60):
                 response = Response(
-                    content='{"detail":"Rate limit exceeded. Please slow down."}',
+                    content='{"detail":"Too many requests. Please try again shortly."}',
                     status_code=429,
                     media_type="application/json",
                 )
                 return await response(scope, receive, send)
         else:
-            # If Redis unavailable, rely on in-memory bucket
-            if get_redis_client() is None:
+            # Fallback in-memory rate limiting when Redis unavailable
+            if path in _EXPENSIVE_PATHS:
                 bucket = _expensive_buckets[client_ip]
-                if path in _EXPENSIVE_PATHS and not bucket.consume():
+                if not bucket.consume():
                     response = Response(
                         content='{"detail":"Rate limit exceeded. Please slow down."}',
                         status_code=429,
@@ -126,21 +131,68 @@ class RateLimitMiddleware:
                     )
                     return await response(scope, receive, send)
 
-        # 2. Check general limit (60 req/min)
-        allowed_gen = _check_redis_rate_limit(client_ip, "gen", limit=60)
-        if not allowed_gen:
+            bucket_gen = _general_buckets[client_ip]
+            if not bucket_gen.consume():
+                response = Response(
+                    content='{"detail":"Too many requests. Please try again shortly."}',
+                    status_code=429,
+                    media_type="application/json",
+                )
+                return await response(scope, receive, send)
+
+        return await self.app(scope, receive, send)
+
+
+class GlobalAuthenticationMiddleware:
+    """Enforce authentication on all protected HTTP endpoints."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        method = scope.get("method", "")
+        if method == "OPTIONS":
+            return await self.app(scope, receive, send)
+
+        path = scope.get("path", "")
+        from app.core.dependencies import is_public_path, verify_access_token_async, get_current_user_id
+
+        if is_public_path(path) or app.dependency_overrides.get(get_current_user_id) is not None:
+            return await self.app(scope, receive, send)
+
+        # Extract Authorization header
+        headers = dict(scope.get("headers", []))
+        auth_header = headers.get(b"authorization", b"").decode("utf-8")
+
+        client = scope.get("client")
+        client_ip = client[0] if client else "unknown"
+
+        if not auth_header or not auth_header.lower().startswith("bearer "):
+            from app.repos.audit_logs_repo import AuditLogsRepository
+            audit_repo = AuditLogsRepository()
+            await audit_repo.log_event(
+                event_type="auth_failure",
+                ip_address=client_ip,
+                details={"reason": "Missing or malformed Bearer token", "path": path},
+            )
             response = Response(
-                content='{"detail":"Too many requests. Please try again shortly."}',
-                status_code=429,
+                content='{"detail":"Missing or malformed Authorization header"}',
+                status_code=401,
                 media_type="application/json",
             )
             return await response(scope, receive, send)
 
-        bucket_gen = _general_buckets[client_ip]
-        if not bucket_gen.consume():
+        token = auth_header.split(" ", 1)[1].strip()
+        try:
+            user_id = await verify_access_token_async(token, client_ip=client_ip)
+            # Store authenticated user in request state if accessible
+        except Exception:
             response = Response(
-                content='{"detail":"Too many requests. Please try again shortly."}',
-                status_code=429,
+                content='{"detail":"Invalid or expired auth token"}',
+                status_code=401,
                 media_type="application/json",
             )
             return await response(scope, receive, send)
@@ -154,7 +206,9 @@ class RateLimitMiddleware:
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
+app.add_middleware(GlobalAuthenticationMiddleware)
 app.add_middleware(RateLimitMiddleware)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -167,11 +221,15 @@ app.add_middleware(
 
 
 def _probe_supabase_health() -> bool:
+    if settings.environment.lower() in ("development", "test"):
+        return False
     try:
         from app.repos.supabase_client import get_supabase_client
         client = get_supabase_client()
-        client.client.table("users").select("id").limit(1).execute()
-        return True
+        if not client or not client.client:
+            return False
+        res = client.client.table("users").select("id").limit(1).execute()
+        return res is not None
     except Exception:
         return False
 

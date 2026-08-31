@@ -34,6 +34,12 @@ class TelemetryEvent(StrEnum):
     OPPORTUNITY_EXPANSION_GENERATED = "opportunity_expansions_generated"
     LOW_NOVELTY_EXPANSION_DETECTED = "low_novelty_expansion_detected"
     GENERIC_ANGLE_FILTERED = "generic_angle_filtered"
+    # Phase 5: Pilot Instrumentation
+    CREATOR_ACTIVATED = "creator_activated"
+    RECOMMENDATION_ACCEPTED = "recommendation_accepted"
+    IDEA_PUBLISHED = "idea_published"
+    TIME_TO_PUBLISH_SECONDS = "time_to_publish_seconds"
+    WEEKLY_ACTIVE_CREATOR = "weekly_active_creator"
 
 
 # ---------------------------------------------------------------------------

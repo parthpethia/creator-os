@@ -5,7 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.dependencies import get_current_user_id
 from app.repos.supabase_client import RepositoryError
-from app.schemas.dna import DnaAnalyzeRequest, DnaAnalyzeResponse, DnaLatestResponse
+from app.schemas.dna import (
+    CreatorProfileVersionOut,
+    DnaAnalyzeRequest,
+    DnaAnalyzeResponse,
+    DnaLatestResponse,
+    DnaVersionsResponse,
+)
 from app.services.factory import dna_service
 
 router = APIRouter(prefix="/dna", tags=["dna"])
@@ -33,3 +39,39 @@ async def latest_dna(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Creator profile continuity is temporarily unavailable",
         ) from exc
+
+
+@router.get("/versions", response_model=DnaVersionsResponse)
+async def list_dna_versions(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> DnaVersionsResponse:
+    """List historical versions of Creator DNA profile for authenticated user."""
+    raw_versions = await dna_service.list_versions(user_id=user_id)
+    parsed = []
+    for r in raw_versions:
+        prof = await dna_service.get_version(user_id=user_id, version=r["profile_version"])
+        if prof:
+            parsed.append(
+                CreatorProfileVersionOut(
+                    version=r["profile_version"],
+                    created_at=r.get("created_at", ""),
+                    profile=prof,
+                )
+            )
+    return DnaVersionsResponse(versions=parsed, total=len(parsed))
+
+
+@router.get("/versions/{version}")
+async def get_dna_version(
+    version: int,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Retrieve a specific historical version of Creator DNA profile."""
+    profile = await dna_service.get_version(user_id=user_id, version=version)
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"DNA version {version} not found for this user",
+        )
+    return {"version": version, "profile": profile}
+

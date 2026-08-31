@@ -39,11 +39,31 @@ class Settings:
             if origin.strip()
         ]
 
-        # Supabase-ready configuration (optional in MVP local mode).
-        self.supabase_url = getenv("SUPABASE_URL", "")
-        self.supabase_service_role_key = getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-        self.supabase_bucket_scripts = getenv("SUPABASE_BUCKET_SCRIPTS", "scripts")
-        self.supabase_jwt_secret = getenv("SUPABASE_JWT_SECRET", "")
+        # Supabase-ready configuration (supports CREATOROS_ / un-prefixed env var aliases for Supabase Vault compliance).
+        self.supabase_url = (
+            getenv("SUPABASE_URL")
+            or getenv("CREATOROS_SUPABASE_URL")
+            or getenv("NEXT_PUBLIC_SUPABASE_URL")
+            or ""
+        )
+        self.supabase_service_role_key = (
+            getenv("SUPABASE_SERVICE_ROLE_KEY")
+            or getenv("CREATOROS_SERVICE_ROLE_KEY")
+            or getenv("SERVICE_ROLE_KEY")
+            or ""
+        )
+        self.supabase_bucket_scripts = (
+            getenv("SUPABASE_BUCKET_SCRIPTS")
+            or getenv("CREATOROS_BUCKET_SCRIPTS")
+            or getenv("BUCKET_SCRIPTS")
+            or "scripts"
+        )
+        self.supabase_jwt_secret = (
+            getenv("SUPABASE_JWT_SECRET")
+            or getenv("CREATOROS_JWT_SECRET")
+            or getenv("JWT_SECRET")
+            or ""
+        )
 
         # Future-ready AI provider selection.
         self.ai_provider = getenv("AI_PROVIDER", "mock")
@@ -100,12 +120,17 @@ class Settings:
         self.otel_enabled = getenv("OTEL_ENABLED", "false").lower() == "true"
         self.otel_endpoint = getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
+        # Feature Freeze Flags (Phase 0)
+        self.enable_new_ai_features = getenv("ENABLE_NEW_AI_FEATURES", "false").lower() == "true"
+        self.enable_untested_modules = getenv("ENABLE_UNTESTED_MODULES", "false").lower() == "true"
+
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
 
     def validate_for_runtime(self) -> None:
-        if self.is_production:
+        is_non_dev = self.environment.lower() not in ("development", "local", "test")
+        if self.is_production or is_non_dev:
             required = {
                 "SUPABASE_URL": self.supabase_url,
                 "SUPABASE_SERVICE_ROLE_KEY": self.supabase_service_role_key,
@@ -113,7 +138,10 @@ class Settings:
             }
             missing = [name for name, value in required.items() if not value]
             if missing:
-                raise RuntimeError(f"Missing required production env vars: {', '.join(missing)}")
+                raise RuntimeError(
+                    f"Audit log persistence and authentication configuration are required in non-development environments ({self.environment}). "
+                    f"Missing required env vars: {', '.join(missing)}"
+                )
 
             if not self.cors_allowed_origins:
                 raise RuntimeError("CORS_ALLOWED_ORIGINS must include at least one trusted origin in production.")

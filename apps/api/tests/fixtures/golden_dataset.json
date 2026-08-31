@@ -1,0 +1,22 @@
+{
+  "creator_dna_fixtures": [
+    {
+      "id": "dna_01",
+      "creator_name": "Tech Explorer",
+      "niche": "Software Engineering & AI",
+      "sample_content": "Today we're building an AI coding assistant in 10 minutes. Don't fall for bloated frameworks.",
+      "expected_keys": ["tone_of_voice", "key_themes", "audience_demographics", "content_pillars"],
+      "expected_pillars": ["AI Development", "Software Engineering"]
+    }
+  ],
+  "opportunity_fixtures": [
+    {
+      "id": "opp_01",
+      "trend_name": "Autonomous AI Agents 2026",
+      "category": "Tech Trends",
+      "creator_context": "B2B Tech Educator",
+      "expected_expansions_min": 1,
+      "expected_fields": ["expansion_type", "angle_title", "hook", "novelty_score"]
+    }
+  ]
+}

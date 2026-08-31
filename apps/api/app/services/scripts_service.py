@@ -294,13 +294,15 @@ class ScriptsService:
 
     async def _resolve_idea(self, user_id: UUID, idea_id: UUID) -> IdeaOut:
         ideas = await self.ideas_repo.list_by_user(user_id=user_id)
+        s_idea_id = str(idea_id)
         for idea in ideas:
-            if idea.id == idea_id:
+            if str(idea.id) == s_idea_id:
                 return idea
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Selected idea not found for user",
         )
+
 
     async def generate_script(self, user_id: UUID, request: ScriptGenerateRequest) -> GeneratedScriptOut:
         profile = await self.creator_profiles_repo.get_by_user(user_id=user_id)
@@ -316,11 +318,15 @@ class ScriptsService:
         voice_enabled = self._resolve_voice_enabled(request)
 
         if voice_enabled and self.voice_retrieval_service:
-            topic_text = f"{idea.topic_title} {idea.hook_angle}"
-            voice_ctx = await self.voice_retrieval_service.retrieve_voice_context(
-                user_id=user_id,
-                topic_text=topic_text,
-            )
+            try:
+                topic_text = f"{idea.topic_title} {idea.hook_angle}"
+                voice_ctx = await self.voice_retrieval_service.retrieve_voice_context(
+                    user_id=user_id,
+                    topic_text=topic_text,
+                )
+            except Exception:
+                voice_ctx = VoiceContext(retrieval_strength="disabled", voice_disabled_reason="retrieval_error")
+
         elif not voice_enabled:
             # A/B override off — build disabled context for observability.
             voice_ctx = VoiceContext(
@@ -343,7 +349,11 @@ class ScriptsService:
         perf_ctx = PerformanceContext()
         use_performance = request.use_performance_context if request.use_performance_context is not None else True
         if use_performance and self.performance_engine:
-            perf_ctx = await self.performance_engine.get_performance_context(user_id=user_id)
+            try:
+                perf_ctx = await self.performance_engine.get_performance_context(user_id=user_id)
+            except Exception:
+                pass
+
 
         selected = request.selected_format.strip().lower()
         if selected == "short-form":

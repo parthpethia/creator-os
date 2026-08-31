@@ -442,6 +442,14 @@ class OrchestratorEngine:
         except Exception as e:
             logger.exception(f"Task {node.id} ({node.name}) failed")
             run.graph.mark_failed(node.id)
+            from app.services.alert_manager_service import alert_manager
+            alert_manager.dispatch_alert(
+                category="workflow",
+                severity="WARNING",
+                title=f"Workflow Task Failed: {node.name}",
+                details={"task_id": str(node.id), "agent_type": node.agent_type, "error": str(e)},
+                creator_id=run.creator_id,
+            )
             await self.repo.save_agent_tasks(
                 run.id,
                 [

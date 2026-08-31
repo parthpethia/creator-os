@@ -38,6 +38,15 @@ def _bind_identity(payload: Any) -> UUID:
         if isinstance(value, dict):
             for field in ("creator_id", "tenant_id"):
                 if field in value and value[field] is not None and UUID(str(value[field])) != user_id:
+                    from app.repos.audit_logs_repo import AuditLogsRepository
+                    try:
+                        AuditLogsRepository().log_event_sync(
+                            event_type="authz_denial",
+                            user_id=user_id,
+                            details={"reason": f"Tampered {field} in request payload", "provided": str(value[field])},
+                        )
+                    except Exception:
+                        pass
                     raise HTTPException(status_code=403, detail=f"{field} does not match authenticated user")
                 if field in value:
                     value[field] = user_id
@@ -71,9 +80,19 @@ def _require_owned(resource: Any, user_id: UUID, label: str = "resource") -> Any
     """Ensure an in-memory resource belongs to the authenticated creator."""
     if resource is None:
         raise HTTPException(status_code=404, detail=f"{label.title()} not found")
-    owner = getattr(resource, "creator_id", None) or getattr(resource, "user_id", None)
+    owner = getattr(resource, "creator_id", None) or getattr(resource, "user_id", None) or getattr(resource, "tenant_id", None)
     if owner is None or UUID(str(owner)) != user_id:
-        raise HTTPException(status_code=404, detail=f"{label.title()} not found")
+        from app.repos.audit_logs_repo import AuditLogsRepository
+        try:
+            AuditLogsRepository().log_event_sync(
+                event_type="authz_denial",
+                user_id=user_id,
+                resource_type=label,
+                details={"reason": "Cross-tenant access attempt"},
+            )
+        except Exception:
+            pass
+        raise HTTPException(status_code=403, detail=f"Forbidden: {label.title()} belongs to another creator/tenant")
     return resource
 
 
@@ -362,7 +381,26 @@ ws_manager = ConnectionManager()
 
 @router.websocket("/ws/{workflow_id}")
 async def workflow_websocket(websocket: WebSocket, workflow_id: str):
-    """WebSocket endpoint for real-time workflow event streaming."""
+    """WebSocket endpoint for real-time workflow event streaming with JWT handshake auth."""
+    from app.core.dependencies import verify_websocket_token
+    try:
+        user_id = await verify_websocket_token(websocket)
+    except HTTPException as exc:
+        await websocket.close(code=4001, reason=str(exc.detail))
+        return
+    except Exception:
+        await websocket.close(code=4001, reason="Authentication failed")
+        return
+
+    # Verify workflow ownership
+    try:
+        wf_uuid = UUID(workflow_id)
+        _require_workflow_owner(wf_uuid, user_id)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            await websocket.close(code=4003, reason="Forbidden cross-tenant access")
+            return
+
     await ws_manager.connect(websocket, workflow_id)
     try:
         while True:

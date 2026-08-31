@@ -60,8 +60,8 @@ jobs:
           cd apps/web
           npm run build
 
-  migration-consistency:
-    name: Database Migration Consistency Check
+  schema-verification:
+    name: Database Schema Setup & Consistency Check
     runs-on: ubuntu-latest
 
     services:

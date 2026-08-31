@@ -2,7 +2,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 
 from app.core.dependencies import get_current_user_id
 from app.repos.supabase_client import RepositoryError
@@ -50,13 +50,46 @@ async def generate_script(
     payload: ScriptGenerateRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],
     background_tasks: BackgroundTasks,
+    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
 ) -> ScriptGenerateResponse:
+    from app.core.idempotency import (
+        check_and_store_idempotency_key,
+        get_idempotency_result,
+        store_idempotency_result,
+    )
+
+    idem_key = payload.idempotency_key or x_idempotency_key
+    endpoint = "script_generate"
+
+    if idem_key:
+        cached = get_idempotency_result(idem_key, endpoint=endpoint)
+        if cached:
+            return ScriptGenerateResponse(**cached)
+        if not check_and_store_idempotency_key(idem_key, endpoint=endpoint):
+            cached = get_idempotency_result(idem_key, endpoint=endpoint)
+            if cached:
+                return ScriptGenerateResponse(**cached)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Script generation is already underway for this request.",
+            )
+
     try:
         script = await scripts_service.generate_script(user_id=user_id, request=payload)
-        return ScriptGenerateResponse(script=script)
+        resp = ScriptGenerateResponse(script=script)
+
+        if idem_key:
+            import json
+            resp_dict = json.loads(resp.model_dump_json())
+            store_idempotency_result(idem_key, resp_dict, endpoint=endpoint)
+
+        return resp
+    except HTTPException:
+        raise
     except Exception as exc:
-        # Log generation failure asynchronously — NO prompt/script content,
-        # only the exception class name.  Telemetry is expendable.
+        logger.error(f"[Scripts Endpoint] generate_script failed: {exc}", exc_info=True)
+
+
         background_tasks.add_task(
             usage_logs_repo.log_action,
             user_id=user_id,
@@ -99,17 +132,56 @@ async def save_draft(
         ) from exc
 
 
-@router.patch("/{script_id}/publish", response_model=ScriptSaveDraftResponse)
+@router.patch("/{script_id}/publish")
 async def publish_script(
     script_id: UUID,
-    payload: ScriptPublishRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],
-) -> ScriptSaveDraftResponse:
+    payload: ScriptPublishRequest | None = None,
+    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+):
+
+    from app.services.publishing_service import PublishingService
+
+    idem_key = getattr(payload, "idempotency_key", None) or x_idempotency_key
+    pub_service = PublishingService()
+
     try:
-        script = await scripts_service.publish_script(user_id=user_id, script_id=script_id)
-        return ScriptSaveDraftResponse(script=script)
-    except RepositoryError as exc:
+        receipt = await pub_service.publish(
+            user_id=user_id,
+            script_id=script_id,
+            platform="youtube",
+            idempotency_key=idem_key,
+        )
+        updated_script = await scripts_service.publish_script(user_id=user_id, script_id=script_id)
+        return {
+            "status": "published",
+            "script": updated_script,
+            "receipt": receipt,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to publish script %s: %s", script_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to publish script right now",
         ) from exc
+
+
+@router.get("/receipts/{receipt_id}")
+async def get_publication_receipt(
+    receipt_id: str,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Retrieve a publication receipt by ID with strict tenant ownership enforcement."""
+    from app.services.publishing_service import PublishingService
+
+    pub_service = PublishingService()
+    receipt = await pub_service.get_receipt(user_id=user_id, receipt_id=receipt_id)
+    if not receipt:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Publication receipt {receipt_id} not found.",
+        )
+    return receipt
+

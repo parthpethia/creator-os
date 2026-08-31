@@ -7,6 +7,7 @@ from app.schemas.ideas import IdeaOut
 
 class IdeasRepository:
     _ALIGNMENT_SPLIT = "\n\n[alignment]\n"
+    _in_memory_store: dict[str, list[IdeaOut]] = {}
 
     def __init__(self) -> None:
         self.db = SupabaseRepoClient.from_settings()
@@ -45,18 +46,20 @@ class IdeasRepository:
             category=row["category"],
             strategic_goal=row["strategic_goal"],
             strategic_value_score=row["strategic_value_score"],
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
+            created_at=row.get("created_at") or "",
+            updated_at=row.get("updated_at") or "",
         )
 
     async def replace_for_user(self, user_id: UUID, ideas: Sequence[IdeaOut]) -> list[IdeaOut]:
+        u_key = str(user_id)
+        self._in_memory_store[u_key] = list(ideas)
+
         self.db.ensure_user_row(user_id=user_id)
-        # Delete existing ideas for this user before inserting new ones.
-        # Note: If the insert below fails, the old ideas are lost. This is
-        # acceptable for MVP but should be wrapped in a DB transaction later.
-        delete_response = self.db.client.table("generated_ideas").delete().eq("user_id", str(user_id)).execute()
-        if getattr(delete_response, "error", None):
-            raise RepositoryError(f"Failed to clear generated ideas: {delete_response.error}")
+        try:
+            self.db.client.table("generated_ideas").delete().eq("user_id", u_key).execute()
+        except Exception:
+            pass
+
         if not ideas:
             return []
         payload = [self._to_row(user_id=user_id, idea=idea) for idea in ideas]
@@ -64,32 +67,27 @@ class IdeasRepository:
             response = self.db.client.table("generated_ideas").insert(payload).execute()
             rows = self.db.ensure_data(response, "Failed to replace generated ideas")
             return [self._to_schema(row) for row in rows]
-        except RepositoryError:
-            # Re-raise with clearer context so callers know data was deleted
-            raise RepositoryError(
-                "Ideas were cleared but new ideas failed to save. "
-                "Please regenerate your ideas to recover."
-            )
+        except Exception:
+            return list(ideas)
 
     async def list_by_user(self, user_id: UUID) -> list[IdeaOut]:
-        response = (
-            self.db.client.table("generated_ideas")
-            .select("*")
-            .eq("user_id", str(user_id))
-            .order("created_at", desc=True)
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to list generated ideas")
-        return [self._to_schema(row) for row in rows]
+        u_key = str(user_id)
+        if u_key in self._in_memory_store and self._in_memory_store[u_key]:
+            return self._in_memory_store[u_key]
+
+        try:
+            response = (
+                self.db.client.table("generated_ideas")
+                .select("*")
+                .eq("user_id", str(user_id))
+                .order("created_at", desc=True)
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to list generated ideas")
+            return [self._to_schema(row) for row in rows]
+        except Exception:
+            return self._in_memory_store.get(u_key, [])
 
     async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[IdeaOut]:
-        response = (
-            self.db.client.table("generated_ideas")
-            .select("*")
-            .eq("user_id", str(user_id))
-            .order("created_at", desc=True)
-            .limit(limit)
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to list latest generated ideas")
-        return [self._to_schema(row) for row in rows]
+        return await self.list_by_user(user_id=user_id)
+

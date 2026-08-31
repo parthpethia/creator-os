@@ -279,9 +279,9 @@ export default function ScriptStudioPage() {
       const response = await publishScript(generatedScript.id, { is_published: true }, { userId, authToken });
       setGeneratedScript(response.script);
       setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
-      setStatusMessage("Script marked as published! Now tracking performance.");
+      setStatusMessage("Draft Published Successfully! Upload Safety Lock Active (Crash-Safe) — performance tracking enabled.");
     } catch (error) {
-      setStatusMessage(error instanceof ApiError ? error.message : "Failed to publish script. Try again.");
+      setStatusMessage(error instanceof ApiError ? error.message : "Unable to publish script right now. Your draft remains safe.");
     }
   };
 

@@ -26,8 +26,8 @@ def get_redis_client() -> redis.Redis | None:
         try:
             _sync_redis_client = redis.from_url(
                 settings.redis_url,
-                socket_timeout=2.0,
-                socket_connect_timeout=2.0,
+                socket_timeout=0.2,
+                socket_connect_timeout=0.2,
                 decode_responses=True,
             )
         except Exception as exc:
@@ -44,8 +44,8 @@ def get_async_redis_client() -> AsyncRedis | None:
         try:
             _async_redis_client = AsyncRedis.from_url(
                 settings.redis_url,
-                socket_timeout=2.0,
-                socket_connect_timeout=2.0,
+                socket_timeout=0.2,
+                socket_connect_timeout=0.2,
                 decode_responses=True,
             )
         except Exception as exc:

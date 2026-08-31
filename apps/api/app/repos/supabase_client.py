@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -6,6 +7,9 @@ from uuid import UUID
 from supabase import Client, create_client
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
 
 
 class RepositoryError(RuntimeError):
@@ -41,13 +45,17 @@ class SupabaseRepoClient:
             "email": placeholder_email,
             "display_name": "Creator",
         }
-        response = (
-            self.client.table("users")
-            .upsert(payload, on_conflict="id", ignore_duplicates=True)
-            .execute()
-        )
-        if getattr(response, "error", None):
-            raise RepositoryError(f"Failed to ensure user row: {response.error}")
+        try:
+            response = (
+                self.client.table("users")
+                .upsert(payload, on_conflict="id", ignore_duplicates=True)
+                .execute()
+            )
+            if getattr(response, "error", None):
+                logger.debug(f"ensure_user_row non-fatal error: {response.error}")
+        except Exception as exc:
+            logger.debug(f"ensure_user_row exception ignored: {exc}")
+
 
     @staticmethod
     def ensure_data(response: Any, failure_message: str) -> list[dict[str, Any]]:

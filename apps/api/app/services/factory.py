@@ -125,3 +125,16 @@ opportunity_expansion_service = OpportunityExpansionService(
     audience_personas_repo=audience_personas_repo,
     ai_service=ai_service,
 )
+
+# Phase 4 Commerce & Audit Repositories
+from app.repos.commerce_repo import CommerceRepository
+from app.repos.manager_assignments_repo import ManagerAssignmentsRepository
+from app.repos.audit_logs_repo import AuditLogsRepository
+
+commerce_repo = CommerceRepository()
+manager_assignments_repo = ManagerAssignmentsRepository()
+audit_logs_repo = AuditLogsRepository()
+brands_repo = commerce_repo
+deals_repo = commerce_repo
+deliverables_repo = commerce_repo
+invoices_repo = commerce_repo

@@ -12,22 +12,35 @@ export function createMiddlewareSupabaseClient(request: NextRequest) {
   const { url, anonKey } = getRequiredSupabaseEnv();
   let response = NextResponse.next({ request });
 
-  const supabase = createServerClient(url, anonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        for (const { name, value } of cookiesToSet) {
-          request.cookies.set(name, value);
-        }
-        response = NextResponse.next({ request });
-        for (const { name, value, options } of cookiesToSet) {
-          response.cookies.set(name, value, options);
-        }
-      },
-    },
-  });
+  if (!url || !anonKey || !url.startsWith("http")) {
+    return { supabase: null, response };
+  }
 
-  return { supabase, response };
+  try {
+    const supabase = createServerClient(url, anonKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            for (const { name, value } of cookiesToSet) {
+              request.cookies.set(name, value);
+            }
+            response = NextResponse.next({ request });
+            for (const { name, value, options } of cookiesToSet) {
+              response.cookies.set(name, value, options);
+            }
+          } catch {
+            // setAll can be ignored if response is already headers-sent
+          }
+        },
+      },
+    });
+
+    return { supabase, response };
+  } catch (error) {
+    console.warn("Failed to initialize Supabase middleware client:", error);
+    return { supabase: null, response };
+  }
 }

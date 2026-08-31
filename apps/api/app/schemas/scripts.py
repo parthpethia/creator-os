@@ -43,6 +43,8 @@ class ScriptGenerateRequest(BaseModel):
     use_voice_context: bool | None = None
     use_audience_context: bool | None = None
     use_performance_context: bool | None = None
+    idempotency_key: str | None = None
+
 
 
 class GeneratedScriptOut(EntityBase):
@@ -104,4 +106,6 @@ class ScriptSaveDraftResponse(BaseModel):
 
 class ScriptPublishRequest(BaseModel):
     is_published: bool = True
+    idempotency_key: str | None = None
+
 

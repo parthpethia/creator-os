@@ -21,7 +21,8 @@ class CreatorProfileOut(EntityBase):
     opportunity_gaps: list[str]
     creator_rules_summary: list[str]
     confidence_score: int
-    generation_source: str = "mock"
+    profile_version: int = 1
+    generation_source: str = "live"
 
 
 class DnaAnalyzeResponse(BaseModel):
@@ -31,3 +32,15 @@ class DnaAnalyzeResponse(BaseModel):
 
 class DnaLatestResponse(BaseModel):
     profile: CreatorProfileOut | None = None
+
+
+class CreatorProfileVersionOut(BaseModel):
+    version: int
+    created_at: str
+    profile: CreatorProfileOut
+
+
+class DnaVersionsResponse(BaseModel):
+    versions: list[CreatorProfileVersionOut]
+    total: int
+

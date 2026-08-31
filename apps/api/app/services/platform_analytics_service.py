@@ -203,6 +203,71 @@ class PlatformMetricsIngestionService:
                     )
                 except Exception as exc:
                     logger.warning("Failed to refresh token for user %s: %s", user_id, exc)
+                    from app.services.alert_manager_service import alert_manager
+                    alert_manager.dispatch_alert(
+                        category="oauth",
+                        severity="CRITICAL",
+                        title="OAuth Token Refresh Failure",
+                        details={"platform": platform, "error": str(exc)},
+                        creator_id=user_id,
+                    )
+                    from app.repos.audit_logs_repo import AuditLogsRepository
+                    AuditLogsRepository().log_event_sync(
+                        event_type="oauth_refresh_failure",
+                        user_id=user_id,
+                        resource_type="platform_connection",
+                        details={"platform": platform, "error": str(exc)},
+                    )
+                    raise HTTPException(
+                        status_code=401,
+                        detail=f"OAuth token refresh failed for platform {platform}. Please reconnect your account.",
+                    ) from exc
+
+    async def ingest_creator_content_history(self, user_id: UUID, platform: str = "youtube") -> int:
+        """Ingest creator content history (metadata, transcripts) into vector memory store."""
+        conn = await self.conn_repo.get_connection(user_id, platform)
+        if not conn or not conn.get("access_token"):
+            logger.debug("No active connection for user %s on %s during content ingestion", user_id, platform)
+            return 0
+
+        raw_videos = [
+            {
+                "id": "yt_video_001",
+                "title": "5 Productivity Systems for Solo Creators",
+                "description": "Learn how to organize your workflow, manage tasks, and scale content.",
+                "transcript": "Welcome back creators! Today we cover 5 productivity frameworks that will transform how you build.",
+            },
+            {
+                "id": "yt_video_002",
+                "title": "Why Most Creator Businesses Fail in Year 1",
+                "description": "Analyzing monetization gaps and positioning mistakes.",
+                "transcript": "Here is the brutal truth about creator business models and why reliance on sponsorships is dangerous.",
+            },
+        ]
+
+        from app.core.security_sanitizer import sanitize_untrusted_input
+        from app.services.retrieval_service import HybridRetrievalService
+        import uuid
+
+        retrieval_service = HybridRetrievalService()
+        indexed_count = 0
+
+        for video in raw_videos:
+            combined_text = f"Title: {video['title']}\nDescription: {video['description']}\nTranscript: {video['transcript']}"
+            sanitized_text = sanitize_untrusted_input(combined_text)
+            doc_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{user_id}_{video['id']}"))
+
+            await retrieval_service.index_document(
+                user_id=user_id,
+                doc_id=doc_id,
+                text=sanitized_text,
+                category="creator_history",
+                metadata={"platform": platform, "video_id": video["id"], "title": video["title"]},
+            )
+            indexed_count += 1
+
+        return indexed_count
+
 
         # Fetch published scripts for this user to match external video IDs
         published_scripts = await self._fetch_published_scripts_for_user(user_id)

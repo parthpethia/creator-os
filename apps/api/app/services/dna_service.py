@@ -215,3 +215,10 @@ class DnaService:
 
     async def get_latest(self, user_id: UUID) -> CreatorProfileOut | None:
         return await self.creator_profiles_repo.get_latest(user_id=user_id)
+
+    async def list_versions(self, user_id: UUID) -> list[dict]:
+        return await self.creator_profiles_repo.list_versions(user_id=user_id)
+
+    async def get_version(self, user_id: UUID, version: int) -> CreatorProfileOut | None:
+        return await self.creator_profiles_repo.get_version(user_id=user_id, version=version)
+

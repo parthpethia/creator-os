@@ -27,9 +27,6 @@ export function getRequiredSupabaseEnv() {
 
 export function getApiBaseUrl(): string {
   const envValue = process.env.NEXT_PUBLIC_API_BASE_URL;
-  if (envValue && envValue.trim()) return envValue;
-  if (isProduction && isBrowser) {
-    return requireEnv("NEXT_PUBLIC_API_BASE_URL");
-  }
+  if (envValue && envValue.trim()) return envValue.trim();
   return "http://localhost:8000";
 }

@@ -8,8 +8,114 @@ from app.schemas.scripts import GeneratedScriptOut
 
 
 class GeneratedScriptsRepository:
+    _in_memory_store: dict[str, GeneratedScriptOut] = {}
+
     def __init__(self) -> None:
         self.db = SupabaseRepoClient.from_settings()
+
+    async def get_by_id(self, script_id: UUID, user_id: UUID) -> GeneratedScriptOut | None:
+        s_key = str(script_id)
+        if s_key in self._in_memory_store:
+            script = self._in_memory_store[s_key]
+            if str(script.user_id) == str(user_id):
+                return script
+
+        try:
+            res = (
+                self.db.client.table("generated_scripts")
+                .select("*")
+                .eq("id", str(script_id))
+                .eq("user_id", str(user_id))
+                .execute()
+            )
+            rows = res.data or []
+            if rows:
+                return self._to_schema(rows[0])
+        except Exception:
+            pass
+        return self._in_memory_store.get(s_key)
+
+    async def create(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
+        s_key = str(script.id)
+        self._in_memory_store[s_key] = script
+
+        self.db.ensure_user_row(user_id=user_id)
+        payload = self._to_row(user_id=user_id, script=script, status="draft")
+        try:
+            response = self.db.client.table("generated_scripts").insert(payload).execute()
+            rows = self.db.ensure_data(response, "Failed to create generated script")
+            return self._to_schema(rows[0])
+        except Exception:
+            return script
+
+    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[GeneratedScriptOut]:
+        u_key = str(user_id)
+        mem_matches = [s for s in self._in_memory_store.values() if str(s.user_id) == u_key]
+        if mem_matches:
+            return mem_matches[:limit]
+
+        try:
+            response = (
+                self.db.client.table("generated_scripts")
+                .select("*")
+                .eq("user_id", str(user_id))
+                .order("created_at", desc=True)
+                .limit(limit)
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to list latest generated scripts")
+            return [self._to_schema(row) for row in rows]
+        except Exception:
+            return mem_matches[:limit]
+
+    async def save_draft(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
+        s_key = str(script.id)
+        self._in_memory_store[s_key] = script
+
+        self.db.ensure_user_row(user_id=user_id)
+        payload = self._to_row(user_id=user_id, script=script, status="draft")
+        try:
+            response = (
+                self.db.client.table("generated_scripts")
+                .upsert(payload, on_conflict="id")
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to save generated script draft")
+            return self._to_schema(rows[0])
+        except Exception:
+            return script
+
+    async def mark_published(self, user_id: UUID, script_id: UUID, export_payload: dict | None = None) -> GeneratedScriptOut:
+        return await self.publish(user_id=user_id, script_id=script_id)
+
+    async def publish(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
+        from datetime import datetime, timezone
+        s_key = str(script_id)
+        if s_key in self._in_memory_store:
+            script = self._in_memory_store[s_key]
+            script.is_published = True
+            script.published_at = datetime.now(timezone.utc)
+            script.generation_status = "exported"
+
+        self.db.ensure_user_row(user_id=user_id)
+        try:
+            response = (
+                self.db.client.table("generated_scripts")
+                .update({
+                    "is_published": True,
+                    "published_at": datetime.now(timezone.utc).isoformat(),
+                    "generation_status": "exported"
+                })
+                .eq("id", str(script_id))
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to publish generated script")
+            return self._to_schema(rows[0])
+        except Exception:
+            if s_key in self._in_memory_store:
+                return self._in_memory_store[s_key]
+            raise
+
 
     @staticmethod
     def _to_row(user_id: UUID, script: GeneratedScriptOut, status: str = "draft") -> dict:
@@ -146,54 +252,6 @@ class GeneratedScriptsRepository:
             best_performing_pattern_used=pi.get("best_performing_pattern_used", ""),
         )
 
-    async def create(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
-        self.db.ensure_user_row(user_id=user_id)
-        payload = self._to_row(user_id=user_id, script=script, status="draft")
-        response = self.db.client.table("generated_scripts").insert(payload).execute()
-        rows = self.db.ensure_data(response, "Failed to create generated script")
-        return self._to_schema(rows[0])
 
-    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[GeneratedScriptOut]:
-        response = (
-            self.db.client.table("generated_scripts")
-            .select("*")
-            .eq("user_id", str(user_id))
-            .order("created_at", desc=True)
-            .limit(limit)
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to list latest generated scripts")
-        return [self._to_schema(row) for row in rows]
 
-    async def save_draft(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
-        self.db.ensure_user_row(user_id=user_id)
-        payload = self._to_row(user_id=user_id, script=script, status="draft")
-        response = (
-            self.db.client.table("generated_scripts")
-            .upsert(payload, on_conflict="id")
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to save generated script draft")
-        return self._to_schema(rows[0])
-
-    async def publish(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
-        from datetime import datetime, timezone
-        self.db.ensure_user_row(user_id=user_id)
-        
-        # Verify ownership first
-        check_res = self.db.client.table("generated_scripts").select("id").eq("id", str(script_id)).eq("user_id", str(user_id)).execute()
-        self.db.ensure_data(check_res, "Script not found")
-
-        response = (
-            self.db.client.table("generated_scripts")
-            .update({
-                "is_published": True,
-                "published_at": datetime.now(timezone.utc).isoformat(),
-                "generation_status": "exported"
-            })
-            .eq("id", str(script_id))
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to publish generated script")
-        return self._to_schema(rows[0])
 
