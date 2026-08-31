@@ -16,11 +16,14 @@ begin
     id uuid primary key default gen_random_uuid(),
     email text
   );
+  execute 'create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid; $fn$';
 exception
   when insufficient_privilege then null;
   when duplicate_table then null;
+  when duplicate_object then null;
   when others then null;
 end $$;
+
 
 
 create extension if not exists pgcrypto;
