@@ -15,16 +15,24 @@ from app.services.publishing_service import PublishingService, _publication_rece
 from app.repos.generated_scripts_repo import GeneratedScriptsRepository
 from app.repos.audit_logs_repo import AuditLogsRepository
 
+import jwt
+import time
+from typing import Any
+from app.core.config import get_settings
+
 creator_id = uuid4()
 operator_id = uuid4()
-
-
-def override_get_current_user_id():
-    return operator_id
-
-
-app.dependency_overrides[get_current_user_id] = override_get_current_user_id
 client = TestClient(app)
+
+
+def get_auth_headers(user_id: str | Any) -> dict[str, str]:
+    settings = get_settings()
+    secret = settings.supabase_jwt_secret or "creator_os_default_secret_key_32bytes"
+    now = int(time.time())
+    payload = {"sub": str(user_id), "role": "authenticated", "exp": now + 3600, "iat": now}
+    token = jwt.encode(payload, secret, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
 
 
 from app.schemas.scripts import GeneratedScriptOut
@@ -80,7 +88,11 @@ async def test_admin_receipt_override_is_permission_scoped_and_audit_logged():
         "platform_post_id": "yt_vid_manual_12345",
     }
 
-    resp = client.patch(f"/api/v1/ops/support/receipts/{receipt_id}/resolve", json=resolve_payload)
+    resp = client.patch(
+        f"/api/v1/ops/support/receipts/{receipt_id}/resolve",
+        json=resolve_payload,
+        headers=get_auth_headers(operator_id),
+    )
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["status"] == "success"
@@ -102,7 +114,9 @@ async def test_admin_receipt_override_is_permission_scoped_and_audit_logged():
     bad_resp = client.patch(
         f"/api/v1/ops/support/receipts/{receipt_id}/resolve",
         json={"creator_id": str(creator_id), "target_status": "invalid_status", "reason": "Testing bad status"},
+        headers=get_auth_headers(operator_id),
     )
+
     assert bad_resp.status_code == 400
 
 
@@ -163,7 +177,12 @@ async def test_retry_after_reconciliation_failsafe_resolution_succeeds_end_to_en
         "target_status": "failed",
         "reason": "Verified non-existence on YouTube Creator Studio; safe for creator retry",
     }
-    resp = client.patch(f"/api/v1/ops/support/receipts/{receipt_id}/resolve", json=resolve_payload)
+    resp = client.patch(
+        f"/api/v1/ops/support/receipts/{receipt_id}/resolve",
+        json=resolve_payload,
+        headers=get_auth_headers(operator_id),
+    )
+
     assert resp.status_code == 200, resp.text
     assert resp.json()["receipt"]["status"] == "failed"
 
