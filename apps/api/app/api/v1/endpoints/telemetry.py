@@ -120,6 +120,11 @@ async def get_pilot_metrics_summary(
             "status": "SAFE" if active_concurrency <= operational_ceiling else "ELEVATED_LOAD",
         },
         "metrics": {
+            "creator_activated_count": events_count.get("creator_activated", 0) or (1 if is_activated else 0),
+            "recommendation_accepted_count": total_accepted_opps,
+            "idea_published_count": total_published_ideas,
+            "weekly_active_creator_count": events_count.get("weekly_active_creator", 1),
+            "avg_time_to_publish_seconds": round(avg_time_to_publish, 2),
             "activation": {
                 "is_activated": is_activated,
                 "creator_activated_count": events_count.get("creator_activated", 0) or (1 if is_activated else 0),
@@ -143,4 +148,5 @@ async def get_pilot_metrics_summary(
                 "retention_rate_percentage": 100.0 if events_count.get("weekly_active_creator", 0) > 0 or len(logs) > 0 else 0.0,
             },
         },
+
     }
