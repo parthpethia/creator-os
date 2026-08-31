@@ -15,12 +15,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 @pytest.fixture(autouse=True)
 def reset_in_memory_stores():
-    """Reset all in-memory repository fallback stores before each test to guarantee test isolation."""
+    """Reset all in-memory repository fallback stores and dependency overrides before each test to guarantee test isolation."""
+    try:
+        from app.main import app
+        app.dependency_overrides.clear()
+    except Exception:
+        pass
+
     try:
         from app.repos.usage_logs_repo import _in_memory_usage_logs
         _in_memory_usage_logs.clear()
     except Exception:
         pass
+
 
     try:
         from app.repos.publication_receipts_repo import _in_memory_receipts_store

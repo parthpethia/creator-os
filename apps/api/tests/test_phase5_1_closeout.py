@@ -25,15 +25,23 @@ from app.agents.base.agent import BaseAgent, AgentInput, AgentOutput
 from app.repos.usage_logs_repo import UsageLogsRepository
 from scripts.run_load_test import run_stepup_load_test
 
+import jwt
+import time
+from app.core.config import get_settings
+
 test_user_id = uuid4()
-
-
-def override_get_current_user_id():
-    return test_user_id
-
-
-app.dependency_overrides[get_current_user_id] = override_get_current_user_id
 client = TestClient(app)
+
+
+def get_auth_headers(user_id: str | UUID | Any) -> dict[str, str]:
+    settings = get_settings()
+    secret = settings.supabase_jwt_secret or "creator_os_default_secret_key_32bytes"
+    now = int(time.time())
+    payload = {"sub": str(user_id), "role": "authenticated", "exp": now + 3600, "iat": now}
+    token = jwt.encode(payload, secret, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+
 
 
 from app.agents.base.agent import BaseAgent, AgentInput, AgentOutput, ThinkResult, PlanResult
@@ -88,7 +96,8 @@ async def test_phase5_instrumentation_captures_all_pilot_metrics():
     )
     await usage_logs.log_action(user_id=test_user_id, action="weekly_active_creator", resource_type="telemetry")
 
-    resp = client.get("/api/v1/telemetry/metrics/pilot-summary")
+    resp = client.get("/api/v1/telemetry/metrics/pilot-summary", headers=get_auth_headers(test_user_id))
+
     assert resp.status_code == 200
     data = resp.json()
 
