@@ -75,4 +75,29 @@ def reset_in_memory_stores():
     except Exception:
         pass
 
+    try:
+        from app.repos.scripts_repo import ScriptsRepository
+        ScriptsRepository._in_memory_store.clear()
+    except Exception:
+        pass
+
+    try:
+        from app.repos.ideas_repo import IdeasRepository
+        IdeasRepository._in_memory_store.clear()
+    except Exception:
+        pass
+
+    try:
+        from app.repos.generated_scripts_repo import GeneratedScriptsRepository
+        GeneratedScriptsRepository._in_memory_store.clear()
+    except Exception:
+        pass
+
+    try:
+        from app.repos.platform_connections_repo import PlatformConnectionsRepository
+        PlatformConnectionsRepository._in_memory_store.clear()
+    except Exception:
+        pass
+
+
 
