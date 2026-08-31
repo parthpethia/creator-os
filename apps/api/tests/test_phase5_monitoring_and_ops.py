@@ -6,10 +6,13 @@ Validates:
   3. Pilot instrumentation metrics aggregation (activation, recommendation acceptance, idea-to-publish, time-to-publish, retention)
 """
 
+from __future__ import annotations
+
 import pytest
 import jwt
 import time
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -19,7 +22,8 @@ from app.services.alert_manager_service import alert_manager
 client = TestClient(app)
 
 
-def get_auth_headers(user_id: str | uuid4) -> dict[str, str]:
+def get_auth_headers(user_id: str | UUID | Any) -> dict[str, str]:
+
     """Construct valid test JWT auth headers."""
     settings = get_settings()
     secret = settings.supabase_jwt_secret or "creator_os_default_secret_key_32bytes"

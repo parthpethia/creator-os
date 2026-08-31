@@ -6,10 +6,13 @@ Validates complete real-world user lifecycles across 3 core personas:
   3. Persona 3: Multi-Creator Manager Lifecycle (Cross-creator workspace operations, Revenue Dashboard, Scope boundaries)
 """
 
+from __future__ import annotations
+
 import pytest
 import jwt
 import time
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -18,7 +21,8 @@ from app.core.config import get_settings
 client = TestClient(app)
 
 
-def get_auth_headers(user_id: str | uuid4) -> dict[str, str]:
+def get_auth_headers(user_id: str | UUID | Any) -> dict[str, str]:
+
     """Construct valid test JWT auth headers."""
     settings = get_settings()
     secret = settings.supabase_jwt_secret or "creator_os_default_secret_key_32bytes"

@@ -6,9 +6,13 @@ Verifies:
   3. Real alert dispatches for Security events, Workflow failures, and OAuth failures.
 """
 
-from uuid import uuid4
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
+
 
 from app.main import app
 from app.core.dependencies import get_current_user_id
