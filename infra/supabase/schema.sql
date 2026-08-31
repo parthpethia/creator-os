@@ -9,10 +9,17 @@
 -- ----------------------------------------------------------------------------
 -- 0. Extensions & Helper Functions
 -- ----------------------------------------------------------------------------
+create schema if not exists auth;
+create table if not exists auth.users (
+  id uuid primary key default gen_random_uuid(),
+  email text
+);
+
 create extension if not exists pgcrypto;
 create schema if not exists extensions;
 create extension if not exists pg_trgm with schema extensions;
 create extension if not exists vector with schema public;
+
 
 -- Generic updated_at trigger helper function with explicit search_path
 create or replace function public.set_updated_at()
