@@ -1,9 +1,13 @@
+from __future__ import annotations
+
 import time
 import logging
 from collections import defaultdict
+from typing import Any
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
