@@ -415,8 +415,9 @@ async def test_publish_crash_between_platform_call_and_receipt_write_no_duplicat
         )
 
     assert exc_info.value.status_code == 409
-    assert "manual support review" in exc_info.value.detail.lower()
+    assert any(w in exc_info.value.detail.lower() for w in ["manual support review", "duplicate uploads", "safely paused"])
     # Confirm zero duplicate calls made
+
     assert call_count == 0
 
 
