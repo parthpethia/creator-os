@@ -1,3 +1,4 @@
+// CreatorOS Web Next.js configuration
 const nextConfig = {
   typescript: {
     ignoreBuildErrors: false,
@@ -7,4 +8,4 @@ const nextConfig = {
   },
 }
 
-export default nextConfig
+export default nextConfig
