@@ -2,18 +2,20 @@ export type DashboardNavItem = {
   label: string;
   href: string;
   description: string;
+  badge?: string;
+  isSpecial?: boolean;
 };
 
 export const dashboardNavItems: DashboardNavItem[] = [
   {
-    label: "Upload Scripts",
-    href: "/dashboard/upload-scripts",
-    description: "Ingest past scripts and content assets.",
+    label: "Dashboard",
+    href: "/dashboard",
+    description: "Next best moves and creator intelligence overview.",
   },
   {
     label: "Creator DNA",
     href: "/dashboard/creator-dna",
-    description: "Analyze voice, tone, and style signatures.",
+    description: "Voice signatures, brand rules, and audience resonance.",
   },
   {
     label: "Idea Lab",
@@ -23,31 +25,39 @@ export const dashboardNavItems: DashboardNavItem[] = [
   {
     label: "Script Studio",
     href: "/dashboard/script-studio",
-    description: "Generate scripts in your creator voice.",
+    description: "Interactive script editor with AI auditor & prompter.",
   },
   {
     label: "Content Library",
     href: "/dashboard/library",
-    description: "Browse drafts, ready-to-record scripts, and saved ideas.",
+    description: "Drafts, ready-to-record scripts, and repurposing.",
   },
   {
-    label: "Agent Control Center",
-    href: "/dashboard/agents",
-    description: "Orchestrate autonomous AI workflows and monitor agents.",
+    label: "Performance & Learning",
+    href: "/dashboard/performance",
+    description: "Attribution analytics and closed-loop strategy learning.",
+    badge: "Closed Loop",
   },
   {
-    label: "Autonomous Runtime",
-    href: "/dashboard/agents/autonomous",
-    description: "Goal-driven multi-agent pipelines with live revision loops.",
+    label: "Upload Content",
+    href: "/dashboard/upload-scripts",
+    description: "Ingest past scripts, transcripts, and notes.",
   },
   {
-    label: "Execution Analytics",
-    href: "/dashboard/agents/analytics",
-    description: "Scorecards, memory health, cost and reliability insights.",
+    label: "5-Minute VC Demo",
+    href: "/dashboard/demo",
+    description: "Guided pitch walkthrough with Alex Sharma demo persona.",
+    badge: "Demo",
+    isSpecial: true,
+  },
+  {
+    label: "System Health",
+    href: "/dashboard/system-health",
+    description: "Founder & engineering infrastructure observability.",
   },
   {
     label: "Settings",
     href: "/dashboard/settings",
-    description: "Manage workspace and profile preferences.",
+    description: "Account, creator niche, and AI provider preferences.",
   },
 ];

@@ -4,6 +4,7 @@ type ScriptControlsProps = {
   onRegenerate: () => void;
   onSaveDraft: () => void;
   onExport: () => void;
+  onRepurpose?: () => void;
   onTeleprompter?: () => void;
   onAudit?: () => void;
   onPublish?: () => void;
@@ -16,6 +17,7 @@ export function ScriptControls({
   onRegenerate,
   onSaveDraft,
   onExport,
+  onRepurpose,
   onTeleprompter,
   onAudit,
   onPublish,
@@ -55,6 +57,16 @@ export function ScriptControls({
         >
           Export Options
         </button>
+
+        {onRepurpose && (
+          <button
+            type="button"
+            onClick={onRepurpose}
+            className="rounded-xl border border-indigo-400/40 bg-indigo-400/10 px-4 py-2.5 text-sm font-semibold text-indigo-300 hover:bg-indigo-400/20 transition"
+          >
+            Repurpose (6 Channels)
+          </button>
+        )}
 
         {onTeleprompter && (
           <button

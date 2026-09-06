@@ -1,6 +1,6 @@
-# 🚀 CREATOR OS
+# 🚀 CREATOR OS — Phase 2: VC-Ready Productization
 
-> **AI-native operating system for creators, trends, and automated content execution.**
+> **An AI operating system for content that learns how a creator creates, identifies what they should create next, helps them make it, and learns from what actually performs.**
 
 [![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=flat-square&logo=python)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009485?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
@@ -10,170 +10,143 @@
 
 ---
 
-## 📖 Table of Contents
+## 📖 The Closed-Loop Flywheel
 
-- [Overview](#overview)
-- [Vision](#-vision)
-- [Key Features](#-key-features)
-- [Tech Stack](#-tech-stack)
-- [Getting Started](#-getting-started)
-- [Project Structure](#-project-structure)
-- [Database & Migrations](#-database--migrations)
-- [Docker Setup](#-docker-setup)
-- [Contributing](#-contributing)
+Unlike generic one-way prompt generators, CreatorOS closes the loop on creative execution:
 
----
-
-## Overview
-
-**CREATOR OS** is an agentic AI platform that autonomously discovers trends, matches them with creator profiles, generates high-performing content ideas, and automates execution workflows.
-
-### Core Capabilities
-
-- 🔍 **Trend Intelligence** – Detect emerging opportunities across platforms
-- 👥 **Creator Matching** – Fit analysis between trends and creator voice profiles
-- ✨ **Content Generation** – AI-powered scripts, hooks, and multi-platform assets
-- 🤖 **Agent Orchestration** – Autonomous workflows backed by Supabase persistence and Celery task dispatch
-- 📊 **Analytics & Ingestion** – Real-time YouTube / TikTok metric ingestion mapping to performance feedback loops
+```text
+UNDERSTAND (Creator DNA)
+      ↓
+DISCOVER (Opportunity Intelligence)
+      ↓
+CREATE (Script Studio A/B/C Variants)
+      ↓
+REVIEW (Actionable AI Retention Audit)
+      ↓
+PUBLISH & EXPORT (Teleprompter & Repurposing)
+      ↓
+MEASURE (Real Content Performance)
+      ↓
+LEARN (Compounding Strategic DNA)
+      ↺
+```
 
 ---
 
-## 🛠️ Tech Stack
+## 🎯 5-Minute VC Demo Mode
 
-| Layer | Technology |
-|-------|-----------|
-| **Backend API** | Python 3.11+, FastAPI, Pydantic v2 |
-| **Frontend Web** | Next.js 15, TypeScript, React 18, TailwindCSS |
-| **Database** | PostgreSQL 16+ with `pgvector`, Supabase |
-| **Caching & Ingestion** | Redis 7+ |
-| **Async Tasks** | Celery |
-| **AI/LLM** | OpenAI API, Anthropic Claude |
-| **Containerization** | Docker, Docker Compose |
-| **Testing** | pytest, TypeScript `tsc` |
+A self-contained, deterministic demonstration flow is available at `/dashboard/demo`.
+
+* **Persona:** Alex Sharma (AI + Developer Productivity, YouTube)
+* **Synthetic Baseline:** 25 historical scripts, 14 published videos, 184,500 views, 8 performance feedback signals
+* **Runbook:** See [`docs/VC_DEMO_CHECKLIST.md`](docs/VC_DEMO_CHECKLIST.md) for the exact minute-by-minute pitch script.
+
+### Seed & Reset Demo Workspace
+
+```bash
+# Seed Alex Sharma demo workspace (isolated with is_demo=True)
+python apps/api/scripts/seed_demo.py
+
+# Clean reset of demo data (preserves all real production accounts)
+python apps/api/scripts/reset_demo.py
+```
+
+---
+
+## 🛠️ Free-First AI Architecture (₹0 / $0 Spend)
+
+CreatorOS is architected to run with zero mandatory cloud API costs:
+
+1. **Local Ollama Inference (₹0 Spend)**:
+   * Connects to `http://localhost:11434` with models like `llama3.2`, `qwen2.5`, or `mistral`.
+   * Private, offline-capable, zero data leaves your local machine.
+2. **Groq Free Cloud Tier**:
+   * Hosted inference using `llama-3.3-70b-versatile` with free tier rate limits.
+3. **Optional BYOK Providers**:
+   * Add your own keys for OpenAI (GPT-4o), Anthropic (Claude 3.5 Sonnet), or Google Gemini in `apps/api/.env`.
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
-
-- **Python 3.11+**
-- **Node.js 20+**
-- **PostgreSQL 16+** (or Docker)
-- **Redis 7+** (or Docker)
-
-### Installation & Setup
-
-#### 1. Clone the Repository
+### 1. Clone the Repository
 ```bash
 git clone https://github.com/parthpethia/creator-os.git
 cd creator-os
 ```
 
-#### 2. Backend Setup (`apps/api`)
+### 2. Backend Setup (`apps/api`)
 ```bash
 cd apps/api
 
-# Create virtual environment
+# Create & activate virtual environment
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
-# Install backend package in editable mode
+# Install dependencies in editable mode
 pip install -e .
 
-# Environment configuration
+# Configure environment
 cp .env.example .env
 
-# Run FastAPI dev server
+# Run FastAPI backend
 python run.py
 ```
 
-#### 3. Frontend Setup (`apps/web`)
+Backend will be live at `http://localhost:8000` (API documentation at `http://localhost:8000/docs`).
+
+### 3. Frontend Setup (`apps/web`)
 ```bash
 cd apps/web
 
 # Install dependencies
 npm install
 
-# Environment configuration
-cp .env.example .env
-
-# Run Next.js dev server
+# Run Next.js 15 dev server
 npm run dev
 ```
 
----
-
-## 🐳 Docker Setup
-
-Launch the entire stack (PostgreSQL with `pgvector`, Redis, FastAPI Backend, Next.js Frontend) in containers:
-
-```bash
-# Start all services in background
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop services
-docker-compose down
-```
-
-Services will be available at:
-- **Web Interface**: `http://localhost:3000`
-- **API Docs**: `http://localhost:8000/docs`
-- **PostgreSQL**: `localhost:5432`
-- **Redis**: `localhost:6379`
+Web application will be live at `http://localhost:3000`.
 
 ---
 
-## 🗄️ Database & Migrations
-
-Database schema bootstrapping and migrations are managed directly via SQL scripts under `infra/supabase/`:
-
-- **Canonical Bootstrap Schema**: [`infra/supabase/schema.sql`](file:///d:/creator-os/infra/supabase/schema.sql)
-- **Numbered Migrations**: [`infra/supabase/migrations/`](file:///d:/creator-os/infra/supabase/migrations/) (`00003_*.sql` through `00019_*.sql`)
-
-### Verify Migration Consistency
-
-To verify that `schema.sql` and all numbered migrations apply sequentially without conflicts:
+## 🧪 Testing & Verification
 
 ```bash
-python infra/verification/verify_migrations.py
+# Run backend test suite
+pytest apps/api/tests/test_content_ingestion.py apps/api/tests/test_ideas_interactions.py apps/api/tests/test_scripts_ai_and_review.py apps/api/tests/test_phase3_creator_loop.py apps/api/tests/test_phase2_ai_intelligence.py
+
+# Typecheck frontend
+cd apps/web && npx tsc --noEmit
+
+# Production frontend build
+cd apps/web && npm run build
 ```
 
 ---
 
 ## 📁 Project Structure
 
-```
+```text
 creator-os/
 ├── apps/
 │   ├── api/                 # FastAPI Backend Service (Python 3.11+)
 │   │   ├── app/
-│   │   │   ├── agents/      # Autonomous AI agents & Celery tasks
-│   │   │   ├── api/         # REST API endpoints & routers
-│   │   │   ├── core/        # Config, security & token encryption
-│   │   │   ├── repos/       # Supabase data repositories
-│   │   │   ├── schemas/     # Pydantic data models
-│   │   │   └── services/    # Business logic & provider routing
-│   │   ├── tests/           # Backend pytest suite
-│   │   ├── Dockerfile
-│   │   └── pyproject.toml
-│   └── web/                 # Next.js 15 Frontend (TypeScript)
-│       ├── src/             # App router pages & components
-│       ├── package.json
-│       ├── tsconfig.json
-│       └── Dockerfile
+│   │   │   ├── api/v1/      # REST API endpoints (scripts, dna, ideas, health, repurpose)
+│   │   │   ├── core/        # Security, config, token encryption
+│   │   │   ├── repos/       # Supabase data repositories & RLS
+│   │   │   └── services/    # AI provider router, scripts service, ingestion
+│   │   ├── scripts/         # Demo seed & reset scripts (seed_demo.py, reset_demo.py)
+│   │   └── tests/           # Pytest verification suites
+│   └── web/                 # Next.js 15 App Router Frontend
+│       ├── src/app/
+│       │   ├── page.tsx     # Polished marketing landing page with UI previews
+│       │   └── dashboard/   # Creator workspace (DNA, Idea Lab, Studio, Library, Performance, Demo, Health)
+│       └── src/components/  # Modular design system (InsightCard, Teleprompter, RepurposeModal)
+├── docs/
+│   └── VC_DEMO_CHECKLIST.md # 5-minute VC demo runbook and pitch script
 ├── infra/
-│   ├── supabase/
-│   │   ├── schema.sql       # Canonical base bootstrap schema
-│   │   └── migrations/      # Numbered SQL migrations (00003-00019+)
-│   └── verification/        # Schema and migration test scripts
-├── .github/
-│   └── workflows/
-│       └── ci.yml           # GitHub Actions CI workflow
-├── docker-compose.yml       # Docker Compose orchestration
+│   └── supabase/            # Migrations & database schemas
 └── README.md
 ```
 

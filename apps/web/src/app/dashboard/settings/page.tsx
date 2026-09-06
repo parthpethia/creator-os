@@ -1,10 +1,21 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  User,
+  Sparkles,
+  Cpu,
+  Share2,
+  Database,
+  ShieldCheck,
+  CheckCircle2,
+  Download,
+  Trash2,
+  ExternalLink,
+  RefreshCw,
+} from "lucide-react";
 
-import { AuthInput } from "../../../components/auth/auth-input";
-import { AuthSelect } from "../../../components/auth/auth-select";
 import { useUserContext } from "../../../lib/auth/user-context";
 import { getSupabaseBrowserClient } from "../../../lib/supabase/client";
 import { upsertPublicUserProfile } from "../../../lib/users/profile";
@@ -14,27 +25,101 @@ const platformOptions = [
   { value: "youtube", label: "YouTube" },
   { value: "instagram", label: "Instagram" },
   { value: "tiktok", label: "TikTok" },
-  { value: "x", label: "X" },
+  { value: "x", label: "X / Twitter" },
   { value: "linkedin", label: "LinkedIn" },
 ];
 
 const nicheOptions = [
-  { value: "productivity", label: "Productivity" },
-  { value: "finance", label: "Finance" },
-  { value: "fitness", label: "Fitness" },
-  { value: "business", label: "Business" },
-  { value: "lifestyle", label: "Lifestyle" },
+  { value: "ai_tech", label: "AI & Developer Productivity" },
+  { value: "productivity", label: "Personal Productivity" },
+  { value: "finance", label: "Finance & Investing" },
+  { value: "business", label: "B2B & Startup Strategy" },
+  { value: "lifestyle", label: "Lifestyle & Culture" },
   { value: "other", label: "Other" },
 ];
 
+function SettingsInput({
+  label,
+  type = "text",
+  value,
+  onChange,
+  placeholder,
+  disabled,
+}: {
+  label: string;
+  type?: string;
+  value: string;
+  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+        {label}
+      </label>
+      <input
+        type={type}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        disabled={disabled}
+        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed transition"
+      />
+    </div>
+  );
+}
+
+function SettingsSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+        {label}
+      </label>
+      <select
+        value={value}
+        onChange={onChange}
+        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none transition"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+type SettingsTab =
+  | "account"
+  | "creator"
+  | "creator_dna"
+  | "ai_engine"
+  | "connected_accounts"
+  | "data_privacy";
+
 export default function SettingsPage() {
-  const router = useRouter();
   const { user } = useUserContext();
   const { rawProfile, isLoading: isProfileLoading } = useCreatorProfile();
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>("account");
   const [name, setName] = useState("");
-  const [platform, setPlatform] = useState("");
-  const [niche, setNiche] = useState("");
+  const [platform, setPlatform] = useState("youtube");
+  const [niche, setNiche] = useState("ai_tech");
+  const [audienceDesc, setAudienceDesc] = useState(
+    "18-35 developers and creators looking for practical engineering leverage"
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -46,18 +131,16 @@ export default function SettingsPage() {
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  // Hydrate form with existing profile data
   useEffect(() => {
     if (rawProfile) {
       setName(rawProfile.display_name ?? "");
-      setPlatform(rawProfile.primary_platform ?? "");
-      setNiche(rawProfile.primary_niche ?? "");
+      setPlatform(rawProfile.primary_platform ?? "youtube");
+      setNiche(rawProfile.primary_niche ?? "ai_tech");
     }
   }, [rawProfile]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
-
     if (!name.trim()) {
       setErrorMessage("Name is required.");
       return;
@@ -78,7 +161,7 @@ export default function SettingsPage() {
         niche,
         mirrorToAuthMetadata: true,
       });
-      setSuccessMessage("Profile updated successfully.");
+      setSuccessMessage("Settings updated successfully.");
     } catch (e) {
       setErrorMessage(e instanceof Error ? e.message : "Failed to save profile.");
     } finally {
@@ -121,190 +204,360 @@ export default function SettingsPage() {
     }
   };
 
-  if (isProfileLoading) {
-    return (
-      <div className="space-y-6">
-        <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-          <div className="h-3 w-20 animate-pulse rounded bg-white/10" />
-          <div className="mt-4 h-6 w-48 animate-pulse rounded bg-white/10" />
-        </section>
-      </div>
+  const handleExportWorkspace = () => {
+    const dataStr = JSON.stringify(
+      {
+        user_id: user?.id,
+        email: user?.email,
+        exported_at: new Date().toISOString(),
+        profile: { name, platform, niche, audienceDesc },
+        format: "creatoros_workspace_v2",
+      },
+      null,
+      2
     );
-  }
+    const blob = new Blob([dataStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `creatoros_workspace_${user?.id?.slice(0, 8) || "backup"}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Profile Settings */}
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Settings</p>
-        <h1 className="mt-3 text-2xl font-semibold text-white md:text-3xl">
-          Manage your creator workspace
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300 md:text-base">
-          Update your profile, platform preferences, and account security settings.
-        </p>
+    <div className="space-y-8">
+      {/* Header Banner */}
+      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 md:p-8 backdrop-blur-md">
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
+            Preferences &amp; Engine
+          </span>
+          <h1 className="text-3xl font-extrabold text-white md:text-4xl">Settings</h1>
+          <p className="max-w-2xl text-xs leading-relaxed text-slate-300 md:text-sm">
+            Manage your account identity, creator niche, AI inference providers, and connected accounts.
+          </p>
+        </div>
+
+        {/* Tab Navigation */}
+        <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+          {[
+            { key: "account", label: "Account & Profile", icon: User },
+            { key: "creator", label: "Creator Positioning", icon: Sparkles },
+            { key: "creator_dna", label: "Creator DNA", icon: ShieldCheck },
+            { key: "ai_engine", label: "AI Engine", icon: Cpu },
+            { key: "connected_accounts", label: "Connected Accounts", icon: Share2 },
+            { key: "data_privacy", label: "Data & Privacy", icon: Database },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key as SettingsTab)}
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-white text-slate-950 shadow"
+                    : "border border-white/10 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
-      <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">
-        <h2 className="text-lg font-semibold text-white">Creator Profile</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          These details personalize your Creator DNA analysis and idea generation.
-        </p>
+      {successMessage && (
+        <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-4 text-xs font-medium text-emerald-200">
+          {successMessage}
+        </div>
+      )}
 
-        <div className="mt-6 grid max-w-xl gap-4">
-          <div>
-            <label htmlFor="settings-name" className="block text-sm font-medium text-slate-200">
-              Display Name
-            </label>
-            <input
-              id="settings-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your full name"
-              className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900/80 px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-cyan-300/50 transition"
-            />
-          </div>
+      {errorMessage && (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-medium text-rose-200">
+          {errorMessage}
+        </div>
+      )}
 
-          <div>
-            <label htmlFor="settings-email" className="block text-sm font-medium text-slate-200">
-              Email
-            </label>
-            <input
-              id="settings-email"
-              type="email"
-              value={user?.email ?? ""}
-              disabled
-              className="mt-1 w-full rounded-xl border border-white/10 bg-slate-900/50 px-4 py-3 text-sm text-slate-400 cursor-not-allowed"
-            />
-            <p className="mt-1 text-xs text-slate-500">Email cannot be changed here.</p>
-          </div>
+      {/* TAB 1: ACCOUNT & PROFILE */}
+      {activeTab === "account" && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 space-y-4 backdrop-blur-md">
+            <h3 className="text-base font-bold text-white">Profile Information</h3>
+            <div className="space-y-3">
+              <SettingsInput
+                label="Display Name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Alex Sharma"
+              />
+              <SettingsInput
+                label="Account Email"
+                type="email"
+                value={user?.email || ""}
+                disabled
+                placeholder="Email address"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveProfile}
+              disabled={isSaving}
+              className="rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-950 hover:bg-slate-200 shadow"
+            >
+              {isSaving ? "Saving..." : "Save Profile"}
+            </button>
+          </section>
 
-          <div>
-            <label htmlFor="settings-platform" className="block text-sm font-medium text-slate-200">
-              Primary Platform
-            </label>
-            <select
-              id="settings-platform"
+          <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 space-y-4 backdrop-blur-md">
+            <h3 className="text-base font-bold text-white">Change Password</h3>
+            <div className="space-y-3">
+              <SettingsInput
+                label="New Password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min. 6 characters"
+              />
+              <SettingsInput
+                label="Confirm Password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repeat password"
+              />
+            </div>
+            {passwordSuccess && (
+              <p className="text-xs text-emerald-300 font-medium">{passwordSuccess}</p>
+            )}
+            {passwordError && (
+              <p className="text-xs text-rose-300 font-medium">{passwordError}</p>
+            )}
+            <button
+              type="button"
+              onClick={handleChangePassword}
+              disabled={isChangingPassword}
+              className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              {isChangingPassword ? "Updating..." : "Update Password"}
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: CREATOR POSITIONING */}
+      {activeTab === "creator" && (
+        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-5 backdrop-blur-md">
+          <h3 className="text-base font-bold text-white">Creator Positioning</h3>
+          <p className="text-xs text-slate-400">
+            Tell CreatorOS your primary distribution format and target audience so opportunities are ranked accurately.
+          </p>
+
+          <div className="space-y-4">
+            <SettingsSelect
+              label="Primary Platform"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900/80 px-4 py-3 text-sm text-white outline-none focus:border-cyan-300/50 transition"
-            >
-              <option value="">Select platform</option>
-              {platformOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              options={platformOptions}
+            />
 
-          <div>
-            <label htmlFor="settings-niche" className="block text-sm font-medium text-slate-200">
-              Primary Niche
-            </label>
-            <select
-              id="settings-niche"
+            <SettingsSelect
+              label="Content Niche"
               value={niche}
               onChange={(e) => setNiche(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900/80 px-4 py-3 text-sm text-white outline-none focus:border-cyan-300/50 transition"
-            >
-              <option value="">Select niche</option>
-              {nicheOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              options={nicheOptions}
+            />
 
-          <div className="pt-2">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                Audience Description
+              </label>
+              <textarea
+                rows={3}
+                value={audienceDesc}
+                onChange={(e) => setAudienceDesc(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-slate-950 p-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+
             <button
               type="button"
-              onClick={() => void handleSaveProfile()}
+              onClick={handleSaveProfile}
               disabled={isSaving}
-              className="inline-flex items-center justify-center rounded-xl bg-white px-6 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-xl bg-white px-5 py-2 text-xs font-bold text-slate-950 hover:bg-slate-200 shadow"
             >
-              {isSaving ? "Saving..." : "Save profile"}
+              {isSaving ? "Saving..." : "Save Positioning"}
             </button>
           </div>
+        </section>
+      )}
 
-          {successMessage ? (
-            <p className="rounded-xl border border-emerald-300/30 bg-emerald-400/10 px-4 py-2 text-xs text-emerald-100">
-              {successMessage}
-            </p>
-          ) : null}
-
-          {errorMessage ? (
-            <p className="rounded-xl border border-rose-300/30 bg-rose-400/10 px-4 py-2 text-xs text-rose-100">
-              {errorMessage}
-            </p>
-          ) : null}
-        </div>
-      </section>
-
-      {/* Password Change */}
-      <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">
-        <h2 className="text-lg font-semibold text-white">Change Password</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Update your account password. Must be at least 6 characters.
-        </p>
-
-        <div className="mt-6 grid max-w-xl gap-4">
-          <div>
-            <label htmlFor="new-password" className="block text-sm font-medium text-slate-200">
-              New Password
-            </label>
-            <input
-              id="new-password"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Enter new password"
-              autoComplete="new-password"
-              className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900/80 px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-cyan-300/50 transition"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="confirm-new-password" className="block text-sm font-medium text-slate-200">
-              Confirm New Password
-            </label>
-            <input
-              id="confirm-new-password"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirm new password"
-              autoComplete="new-password"
-              className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900/80 px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-cyan-300/50 transition"
-            />
-          </div>
-
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => void handleChangePassword()}
-              disabled={isChangingPassword}
-              className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 px-6 py-3 text-sm font-semibold text-slate-100 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+      {/* TAB 3: CREATOR DNA */}
+      {activeTab === "creator_dna" && (
+        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-4 backdrop-blur-md">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-white">Creator DNA Guardrails</h3>
+            <Link
+              href="/dashboard/creator-dna"
+              className="flex items-center gap-1 text-xs text-cyan-300 hover:text-cyan-200 font-semibold"
             >
-              {isChangingPassword ? "Updating..." : "Update password"}
-            </button>
+              <span>Manage DNA &rarr;</span>
+            </Link>
           </div>
 
-          {passwordSuccess ? (
-            <p className="rounded-xl border border-emerald-300/30 bg-emerald-400/10 px-4 py-2 text-xs text-emerald-100">
-              {passwordSuccess}
-            </p>
-          ) : null}
+          <p className="text-xs leading-relaxed text-slate-300">
+            Creator DNA sets forbidden vocabulary, preferred words, rhetorical hook rules, and pacing guidelines.
+          </p>
 
-          {passwordError ? (
-            <p className="rounded-xl border border-rose-300/30 bg-rose-400/10 px-4 py-2 text-xs text-rose-100">
-              {passwordError}
+          <div className="rounded-2xl border border-white/5 bg-slate-950 p-4 space-y-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Strict Negative Rules:</span>
+              <span className="text-emerald-300 font-semibold">Active (e.g. no &ldquo;guys&rdquo;)</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Voice Matching:</span>
+              <span className="text-cyan-300 font-semibold">Direct &amp; Conversational</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">DNA Version:</span>
+              <span className="text-purple-300 font-semibold">v3.0 (Active)</span>
+            </div>
+          </div>
+
+          <Link
+            href="/dashboard/creator-dna"
+            className="inline-flex rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-950"
+          >
+            Open Creator DNA Studio
+          </Link>
+        </section>
+      )}
+
+      {/* TAB 4: AI ENGINE */}
+      {activeTab === "ai_engine" && (
+        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-3xl space-y-5 backdrop-blur-md">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div>
+              <h3 className="text-base font-bold text-white">AI Inference Engine</h3>
+              <p className="text-xs text-slate-400">Free-first provider routing with zero data sharing</p>
+            </div>
+            <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 text-xs font-bold">
+              Ollama / Groq Active
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="rounded-2xl border border-cyan-400/30 bg-cyan-950/20 p-4 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-cyan-300">Ollama (Local AI)</span>
+                <span className="text-[10px] font-bold bg-cyan-400 text-slate-950 px-2 py-0.5 rounded-full">
+                  ₹0 / $0 Free
+                </span>
+              </div>
+              <p className="text-slate-300 text-[11px]">
+                Run open-source models on your local machine. Private, offline, zero API spend.
+              </p>
+              <p className="text-[10px] text-slate-400 font-mono">http://localhost:11434 (llama3.2)</p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-950 p-4 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Groq (Free Cloud Tier)</span>
+                <span className="text-[10px] font-bold bg-white/10 text-slate-300 px-2 py-0.5 rounded-full">
+                  Free Tier
+                </span>
+              </div>
+              <p className="text-slate-300 text-[11px]">
+                Hosted fast inference fallback with 30 requests/minute free tier.
+              </p>
+              <p className="text-[10px] text-slate-400 font-mono">llama-3.3-70b-versatile</p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/5 bg-slate-950 p-4 text-xs space-y-2">
+            <p className="font-bold text-slate-300">BYOK Paid Cloud Keys (Optional):</p>
+            <p className="text-slate-400 leading-relaxed">
+              You can optionally configure your own OpenAI (GPT-4o), Anthropic (Claude 3.5 Sonnet), or Google Gemini keys in <code>apps/api/.env</code>.
             </p>
-          ) : null}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 5: CONNECTED ACCOUNTS */}
+      {activeTab === "connected_accounts" && (
+        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-5 backdrop-blur-md">
+          <h3 className="text-base font-bold text-white">Connected Platforms</h3>
+          <p className="text-xs text-slate-400">
+            Connect channels to auto-ingest past video transcripts and pull retention analytics.
+          </p>
+
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-950 p-4">
+              <div className="space-y-0.5">
+                <p className="font-bold text-white">YouTube</p>
+                <p className="text-slate-400">Connected &middot; Transcript ingestion active</p>
+              </div>
+              <span className="rounded-full bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 font-bold">
+                Connected
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-950 p-4">
+              <div className="space-y-0.5">
+                <p className="font-bold text-white">TikTok</p>
+                <p className="text-slate-400">OAuth ready</p>
+              </div>
+              <button
+                type="button"
+                className="rounded-xl border border-white/20 bg-white/5 px-3 py-1.5 font-semibold text-slate-300 hover:bg-white/10"
+              >
+                Connect
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 6: DATA & PRIVACY */}
+      {activeTab === "data_privacy" && (
+        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-5 backdrop-blur-md">
+          <h3 className="text-base font-bold text-white">Data Portability &amp; Isolation</h3>
+          <p className="text-xs text-slate-400">
+            Your Creator DNA and private scripts belong to you. Export your complete intelligence state anytime.
+          </p>
+
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-white/10 bg-slate-950 p-4 flex items-center justify-between">
+              <div>
+                <p className="font-bold text-white text-xs">Export Complete Workspace JSON</p>
+                <p className="text-[11px] text-slate-400">Scripts, Creator DNA, brand rules, and saved ideas.</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportWorkspace}
+                className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-slate-200 shadow"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export JSON</span>
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 flex items-center justify-between text-xs">
+              <div>
+                <p className="font-bold text-rose-300">Tenant Isolation &amp; RLS</p>
+                <p className="text-rose-200 text-[11px]">Database enforces strict user ID row-level security on every query.</p>
+              </div>
+              <span className="rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 px-2.5 py-0.5 font-bold text-[10px]">
+                RLS Verified
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

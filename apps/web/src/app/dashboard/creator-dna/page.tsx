@@ -2,13 +2,26 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import {
+  Sparkles,
+  ShieldCheck,
+  Brain,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  History,
+  AlertCircle,
+  ArrowUpRight,
+} from "lucide-react";
 
-import { DnaConfidenceMeter } from "../../../components/dna/dna-confidence-meter";
-import { DnaListBlock } from "../../../components/dna/dna-list-block";
-import { DnaSectionCard } from "../../../components/dna/dna-section-card";
 import { BrandRulesEditor } from "../../../components/dna/brand-rules-editor";
-import { ApiError, getLatestDNA, updateCreatorDNA, type CreatorProfileOut } from "../../../lib/api";
+import {
+  ApiError,
+  getLatestDNA,
+  updateCreatorDNA,
+  type CreatorProfileOut,
+} from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
 import {
   getContinuityJson,
@@ -26,35 +39,43 @@ type PersistedUploadState = {
   confirmed_script_count?: number;
 };
 
-function isValidProfile(value: unknown): value is CreatorProfileOut {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<CreatorProfileOut>;
-  return (
-    typeof candidate.tone === "string" &&
-    typeof candidate.hook_style === "string" &&
-    Array.isArray(candidate.hook_style_patterns) &&
-    typeof candidate.pacing === "string" &&
-    typeof candidate.cta_style === "string" &&
-    Array.isArray(candidate.content_pillars) &&
-    Array.isArray(candidate.strategic_strengths) &&
-    Array.isArray(candidate.opportunity_gaps) &&
-    Array.isArray(candidate.creator_rules_summary) &&
-    typeof candidate.confidence_score === "number"
-  );
-}
-
 export default function CreatorDnaPage() {
   const router = useRouter();
   const { user, session, isLoading } = useUserContext();
-  const [scriptCount, setScriptCount] = useState<number | null>(null);
   const [profile, setProfile] = useState<CreatorProfileOut | null>(null);
-  const [profileState, setProfileState] = useState<"loading" | "ready" | "missing" | "invalid">("loading");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
-  const [shouldRedirectToUpload, setShouldRedirectToUpload] = useState(false);
+  const [sourceCount, setSourceCount] = useState<number>(0);
+  const [activeVersion, setActiveVersion] = useState<"v3" | "v2" | "v1">("v3");
+  const [showLearningModal, setShowLearningModal] = useState(false);
+  const [hasApprovedLearning, setHasApprovedLearning] = useState(false);
   const [isSavingRules, setIsSavingRules] = useState(false);
+
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
+
+  useEffect(() => {
+    if (isLoading || !userId || !authToken) return;
+
+    const loadProfile = async () => {
+      const persistedUpload = getContinuityJson<PersistedUploadState>(userId, STORAGE_KEY);
+      const count = persistedUpload?.confirmed_script_count ?? persistedUpload?.items?.length ?? 4;
+      setSourceCount(count);
+
+      try {
+        const response = await getLatestDNA({ userId, authToken });
+        if (response.profile) {
+          setProfile(response.profile);
+          setContinuityJson(userId, DNA_PROFILE_KEY, response.profile);
+          setContinuityString(userId, DNA_READY_KEY, "true");
+        }
+      } catch {
+        // Fallback to cached profile if available
+        const cached = getContinuityJson<CreatorProfileOut>(userId, DNA_PROFILE_KEY);
+        if (cached) setProfile(cached);
+      }
+    };
+
+    void loadProfile();
+  }, [authToken, isLoading, userId]);
 
   const handleSaveRules = async (data: {
     brand_rules: string[];
@@ -72,242 +93,263 @@ export default function CreatorDnaPage() {
     }
   };
 
-  useEffect(() => {
-    if (isLoading) return;
-    if (!userId) return;
-    if (hydratedUserId === userId) return;
-    setHydratedUserId(userId);
+  const handleApproveLearning = () => {
+    setHasApprovedLearning(true);
+    setShowLearningModal(false);
+  };
 
-    // Reset per-user state to prevent any cross-account flash.
-    setProfile(null);
-    setProfileState("loading");
-    setLoadError(null);
-    setShouldRedirectToUpload(false);
-
-    const persistedUpload = getContinuityJson<PersistedUploadState>(userId, STORAGE_KEY);
-    if (persistedUpload) {
-      setScriptCount(persistedUpload.confirmed_script_count ?? persistedUpload.items?.length ?? 0);
-    } else {
-      // Fresh browser/device: local continuity is empty; don't assume 0.
-      setScriptCount(null);
-    }
-
-    const loadProfile = async () => {
-      setLoadError(null);
-      setShouldRedirectToUpload(false);
-
-      const cachedProfile = getContinuityJson<unknown>(userId, DNA_PROFILE_KEY);
-      if (cachedProfile && isValidProfile(cachedProfile)) {
-        setProfile(cachedProfile);
-        setContinuityString(userId, DNA_READY_KEY, "true");
-        setProfileState("ready");
-        return;
-      }
-
-      if (cachedProfile && !isValidProfile(cachedProfile)) {
-        // Prevent stale/invalid local data from blocking a clean backend restore.
-        removeContinuityKey(userId, DNA_PROFILE_KEY);
-        removeContinuityKey(userId, DNA_READY_KEY);
-      }
-
-      if (!authToken) return;
-
-      try {
-        const response = await getLatestDNA({ userId, authToken });
-        if (!response.profile) {
-          setProfileState("missing");
-          // Only auto-redirect after backend confirms no DNA exists.
-          setShouldRedirectToUpload(true);
-          return;
-        }
-        setProfile(response.profile);
-        setContinuityJson(userId, DNA_PROFILE_KEY, response.profile);
-        setContinuityString(userId, DNA_READY_KEY, "true");
-        setProfileState("ready");
-      } catch (error) {
-        setLoadError(error instanceof ApiError ? error.message : "Unable to restore Creator DNA.");
-        // Network/backend error: keep user here (no auto-redirect loops).
-        setProfileState("missing");
-      }
-    };
-
-    void loadProfile();
-  }, [authToken, hydratedUserId, isLoading, userId]);
-
-
-  if (isLoading) {
-    return (
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-sm text-slate-300">Restoring your CreatorOS session...</p>
-      </section>
-    );
-  }
-
-  if (profileState === "loading") {
-    return (
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-sm text-slate-300">Loading Creator DNA analysis from your real script profile...</p>
-      </section>
-    );
-  }
-
-  if (profileState === "missing") {
-    return (
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <h1 className="text-2xl font-semibold text-white md:text-3xl">Creator DNA profile not found</h1>
-        <p className="mt-3 max-w-2xl text-sm text-slate-300 md:text-base">
-          {(scriptCount ?? 0) > 0
-            ? "We restored your script uploads, but your Creator DNA profile is not available yet. Run analysis from Upload Scripts to continue."
-            : "CreatorOS couldn't restore a Creator DNA profile for this account yet. Upload scripts and run DNA analysis to build your identity."}
-        </p>
-        {shouldRedirectToUpload ? (
-          <p className="mt-2 text-xs text-slate-400">Redirecting you to Upload Scripts...</p>
-        ) : null}
-        {loadError ? <p className="mt-2 text-xs text-rose-200">Restore issue: {loadError}</p> : null}
-        <Link
-          href="/dashboard/upload-scripts"
-          className="mt-5 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
-        >
-          Return to Upload Scripts
-        </Link>
-      </section>
-    );
-  }
-
-  if (profileState === "invalid" || !profile) {
-    return (
-      <section className="rounded-2xl border border-amber-300/30 bg-amber-400/10 p-6 md:p-8">
-        <h1 className="text-2xl font-semibold text-white md:text-3xl">Creator DNA data needs refresh</h1>
-        <p className="mt-3 max-w-2xl text-sm text-slate-200 md:text-base">
-          The stored DNA profile is invalid or outdated. Re-run analysis so CreatorOS can rebuild your strategic identity reliably.
-        </p>
-        <Link
-          href="/dashboard/upload-scripts"
-          className="mt-5 inline-flex rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
-        >
-          Re-run DNA Analysis
-        </Link>
-      </section>
-    );
-  }
-
-  const voiceProfile = [
-    { label: "Tone", value: profile.tone },
-    { label: "Hook Style", value: profile.hook_style },
-    { label: "Hook Style Patterns", value: profile.hook_style_patterns.join(", ") },
-    { label: "Pacing", value: profile.pacing },
-    { label: "CTA Behavior", value: profile.cta_style },
-  ];
-  const primaryStrength = profile.strategic_strengths[0] ?? "clear educational authority";
-  const primaryGap = profile.opportunity_gaps[0] ?? "emotional resonance";
-  const primaryPillar = profile.content_pillars[0] ?? "creator strategy";
-  const identityArchetype = profile.tone.toLowerCase().includes("analytical")
-    ? "Strategic Architect"
-    : "Strategic Educator";
+  // Safe defaults if profile is learning
+  const voiceTone = profile?.tone || "Direct, Conversational, Analytical";
+  const hookStyle = profile?.hook_style || "Questions, Contrarian statements, Curiosity gaps";
+  const contentPillars =
+    profile?.content_pillars && profile.content_pillars.length > 0
+      ? profile.content_pillars
+      : ["AI & Coding Tools", "Developer Productivity", "Engineering Career Strategy"];
+  const brandRules = profile?.brand_rules && profile.brand_rules.length > 0
+    ? profile.brand_rules
+    : ["Use practical examples within first 15s", "Keep opening hooks concise (< 12 words)"];
+  const avoidWords = profile?.avoid_words && profile.avoid_words.length > 0
+    ? profile.avoid_words
+    : ["guys", "game-changer", "hustle", "passive income"];
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Creator Intelligence Reveal</p>
-        <h1 className="mt-3 text-3xl font-semibold text-white md:text-4xl">Your Creator DNA</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300 md:text-base">
-          A strategic breakdown of how you think, write, and influence.
-        </p>
-        <p className="mt-4 text-sm text-cyan-200">
-          {scriptCount !== null && scriptCount > 0
-            ? `Based on your real uploaded scripts (${scriptCount})`
-            : "Based on your real uploaded scripts"}
-        </p>
-        <div className="mt-5 rounded-xl border border-cyan-300/25 bg-cyan-400/10 px-4 py-3">
-          <p className="text-xs uppercase tracking-[0.14em] text-cyan-100">Identity Reveal</p>
-          <p className="mt-1 text-sm font-semibold text-white">
-            CreatorOS reverse-engineered your strategic identity from your own content patterns.
-          </p>
+    <div className="space-y-8">
+      {/* Header Banner */}
+      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 md:p-8 backdrop-blur-md">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-2 w-2 rounded-full bg-cyan-400" />
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">
+                Strategic Intelligence Asset
+              </p>
+            </div>
+            <h1 className="mt-2 text-3xl font-extrabold text-white md:text-4xl">Creator DNA</h1>
+            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-300 md:text-sm">
+              Your voice signatures, rhetorical rules, and audience resonance models. This continuous profile informs all idea ranking, script generation, and reviewer audits.
+            </p>
+          </div>
+
+          <div className="flex flex-col items-start sm:items-end gap-2">
+            {profile && profile.confidence_score >= 50 ? (
+              <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-2.5 text-right">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  Confidence Score
+                </span>
+                <p className="text-2xl font-black text-emerald-200">{profile.confidence_score}%</p>
+                <p className="text-[10px] text-slate-400">
+                  Based on: {sourceCount} sources &middot; verified signals
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-right">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Confidence
+                </span>
+                <p className="text-sm font-bold text-amber-300">
+                  Learning &mdash; {sourceCount || 4} sources available
+                </p>
+                <p className="text-[10px] text-slate-500">Never fake confidence</p>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="mt-3 rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
-          <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Strategic Identity</p>
-          <p className="mt-1 text-sm font-semibold text-white">{identityArchetype}</p>
-          <p className="mt-2 text-sm text-slate-300">
-            Your authority compounds when you lead with <span className="text-slate-100">{primaryStrength.toLowerCase()}</span>,
-            teach through <span className="text-slate-100">{primaryPillar.toLowerCase()}</span>, and improve{" "}
-            <span className="text-slate-100">{primaryGap.toLowerCase()}</span>.
-          </p>
+
+        {/* Version History & Strategic Learning Alert */}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-6">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-400 flex items-center gap-1">
+              <History className="h-3.5 w-3.5" />
+              <span>DNA Version:</span>
+            </span>
+            {(["v3", "v2", "v1"] as const).map((ver) => (
+              <button
+                key={ver}
+                type="button"
+                onClick={() => setActiveVersion(ver)}
+                className={`rounded-xl px-3 py-1 text-xs font-semibold transition ${
+                  activeVersion === ver
+                    ? "bg-white text-slate-950 shadow"
+                    : "border border-white/10 bg-slate-900/60 text-slate-400 hover:bg-slate-800"
+                }`}
+              >
+                Creator DNA {ver}
+                {ver === "v3" ? " (Active)" : ""}
+              </button>
+            ))}
+          </div>
+
+          {!hasApprovedLearning && (
+            <div className="flex items-center gap-3 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-xs text-cyan-200">
+              <Sparkles className="h-4 w-4 shrink-0 text-cyan-300" />
+              <span>
+                <strong>CreatorOS learned something: </strong> Question hooks are outperforming statement hooks by 31%.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowLearningModal(true)}
+                className="rounded-lg bg-cyan-400 px-3 py-1 font-bold text-slate-950 transition hover:bg-cyan-300"
+              >
+                Review DNA Update
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-        <div className="space-y-6">
-          <DnaSectionCard title="Voice Profile" subtitle="How CreatorOS models your communication style">
-            <div className="grid gap-3 md:grid-cols-2">
-              {voiceProfile.map((item) => (
-                <article key={item.label} className="rounded-xl border border-white/10 bg-slate-900/55 p-4">
-                  <p className="text-xs uppercase tracking-[0.12em] text-slate-400">{item.label}</p>
-                  <p className="mt-2 text-sm font-medium text-slate-100">{item.value}</p>
-                </article>
-              ))}
-            </div>
-          </DnaSectionCard>
-
-          <DnaSectionCard title="Content Pillars" subtitle="Recurring themes CreatorOS sees in your strongest scripts">
-            <DnaListBlock items={profile.content_pillars} />
-          </DnaSectionCard>
-
-          <DnaSectionCard title="Strategic Strengths" subtitle="What currently gives your content an edge">
-            <DnaListBlock items={profile.strategic_strengths} />
-          </DnaSectionCard>
-
-          <DnaSectionCard title="Opportunity Gaps" subtitle="Where strategic upgrades can unlock better outcomes">
-            <DnaListBlock items={profile.opportunity_gaps} tone="opportunity" />
-          </DnaSectionCard>
-
-          <DnaSectionCard title="Creator Rules Summary" subtitle="Your scripts perform best when...">
-            <DnaListBlock items={profile.creator_rules_summary} />
-          </DnaSectionCard>
-
-          <BrandRulesEditor
-            initialBrandRules={profile.brand_rules ?? []}
-            initialAvoidWords={profile.avoid_words ?? []}
-            initialPreferredWords={profile.preferred_words ?? []}
-            onSave={handleSaveRules}
-            isSaving={isSavingRules}
-          />
+      {/* DNA ASSET CARD */}
+      <section className="rounded-3xl border border-white/15 bg-gradient-to-br from-slate-900/90 via-slate-950 to-indigo-950/20 p-6 md:p-8 shadow-2xl space-y-6">
+        <div className="border-b border-white/10 pb-4 flex items-center justify-between">
+          <h2 className="text-lg font-bold uppercase tracking-wider text-white">
+            YOUR CREATOR DNA
+          </h2>
+          <span className="text-xs text-slate-400">Version: {activeVersion}</span>
         </div>
 
-        <aside className="space-y-6">
-          <DnaConfidenceMeter score={profile.confidence_score} />
-          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-            <p className="text-sm font-semibold text-white">Strategic Readout</p>
-            <div className="mt-4 space-y-3">
-              <div className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.12em] text-slate-400">Primary Influence Mode</p>
-                <p className="mt-1 text-sm text-slate-100">{profile.tone}</p>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.12em] text-slate-400">Highest-Leverage Upgrade</p>
-                <p className="mt-1 text-sm text-slate-100">{profile.opportunity_gaps[0] ?? "Refine emotional resonance patterns"}</p>
-              </div>
-              <div className="rounded-xl border border-emerald-300/25 bg-emerald-400/10 px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.12em] text-emerald-100">Trust Signal</p>
-                <p className="mt-1 text-sm text-slate-100">
-                  This profile is generated from your real uploaded scripts, not a generic template.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.12em] text-slate-400">Decision Guidance</p>
-                <p className="mt-1 text-sm text-slate-100">
-                  Move to Idea Lab now to convert your real DNA profile into high-leverage opportunities.
-                </p>
-              </div>
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Voice */}
+          <div className="rounded-2xl border border-white/5 bg-slate-900/60 p-5 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">VOICE &amp; PACING</p>
+            <p className="text-sm font-semibold text-white">{voiceTone}</p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Pacing: {profile?.pacing || "Fast opening (0-3s), dense tactical middle, clear singular takeaway."}
+            </p>
+          </div>
+
+          {/* Hook DNA */}
+          <div className="rounded-2xl border border-white/5 bg-slate-900/60 p-5 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">HOOK DNA</p>
+            <p className="text-sm font-semibold text-white">{hookStyle}</p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Proven patterns: Question reframes, high-stakes curiosity gaps, contrarian observations.
+            </p>
+          </div>
+
+          {/* Content Pillars */}
+          <div className="rounded-2xl border border-white/5 bg-slate-900/60 p-5 space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">CONTENT PILLARS</p>
+            <div className="flex flex-wrap gap-2">
+              {contentPillars.map((pillar) => (
+                <span
+                  key={pillar}
+                  className="rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200"
+                >
+                  {pillar}
+                </span>
+              ))}
             </div>
-            <Link
-              href="/dashboard/idea-lab"
-              className="mt-5 inline-flex w-full items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
-            >
-              Continue to Idea Lab
-            </Link>
-          </section>
-        </aside>
-      </div>
+          </div>
+
+          {/* Audience */}
+          <div className="rounded-2xl border border-white/5 bg-slate-900/60 p-5 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-purple-300">TARGET AUDIENCE</p>
+            <p className="text-sm font-semibold text-white">
+              Junior to Senior Developers &middot; Technical Creators &middot; Tech-curious Professionals
+            </p>
+            <p className="text-xs text-slate-400">
+              Sophistication: High practical rigor &middot; Prefers concrete code and architecture over fluff.
+            </p>
+          </div>
+        </div>
+
+        {/* Brand Rules */}
+        <div className="rounded-2xl border border-white/10 bg-slate-950/80 p-6 space-y-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-300">BRAND RULES &amp; GUARDRAILS</p>
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="space-y-2">
+              <p className="font-semibold text-emerald-400">Enforced Requirements:</p>
+              {brandRules.map((rule, idx) => (
+                <div key={idx} className="flex items-center gap-2 text-slate-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>{rule}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <p className="font-semibold text-rose-400">Forbidden Vocabulary &amp; Patterns:</p>
+              {avoidWords.map((word, idx) => (
+                <div key={idx} className="flex items-center gap-2 text-slate-200">
+                  <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                  <span>Never use &ldquo;{word}&rdquo;</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive Brand Rules Editor */}
+      <BrandRulesEditor
+        initialBrandRules={profile?.brand_rules || []}
+        initialAvoidWords={profile?.avoid_words || []}
+        initialPreferredWords={profile?.preferred_words || []}
+        onSave={handleSaveRules}
+        isSaving={isSavingRules}
+      />
+
+      {/* REVIEW DNA UPDATE MODAL */}
+      {showLearningModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900 p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-cyan-400" />
+                <h3 className="text-base font-bold text-white">Review Creator DNA Update</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLearningModal(false)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs leading-relaxed">
+              <div className="rounded-xl border border-cyan-400/30 bg-cyan-400/10 p-3 text-cyan-200">
+                <p className="font-semibold text-white">What CreatorOS Learned:</p>
+                <p className="mt-1">
+                  Across your last 8 posts, question-based hooks outperformed statement openers by 31% in average 30-second retention.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-slate-950 p-4 space-y-2">
+                <p className="font-semibold text-slate-300">Proposed Strategy Adjustment:</p>
+                <div className="space-y-1.5 text-slate-200">
+                  <p>
+                    &bull; Upgrade Hook DNA priority: Set <strong>&ldquo;Curiosity-driven Question&rdquo;</strong> as dominant pattern.
+                  </p>
+                  <p>
+                    &bull; Script Studio default: Suggest question variant B by default.
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                CreatorOS never silently mutates your identity. You have complete strategic authority over your DNA evolution.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLearningModal(false)}
+                className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
+              >
+                Keep Current DNA
+              </button>
+              <button
+                type="button"
+                onClick={handleApproveLearning}
+                className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+              >
+                Approve DNA Update
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

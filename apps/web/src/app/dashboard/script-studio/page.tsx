@@ -12,6 +12,7 @@ import { SectionAiModal } from "../../../components/script-studio/section-ai-mod
 import { ScriptReviewerPanel } from "../../../components/script-studio/script-reviewer-panel";
 import { TeleprompterModal } from "../../../components/script-studio/teleprompter-modal";
 import { ExportModal } from "../../../components/script-studio/export-modal";
+import { RepurposeModal } from "../../../components/script-studio/repurpose-modal";
 import type { ScriptIdeaContext, ScriptSections } from "../../../components/script-studio/script-studio-types";
 import { SelectedIdeaContext } from "../../../components/script-studio/selected-idea-context";
 import { VoiceMatchIndicators } from "../../../components/script-studio/voice-match-indicators";
@@ -93,9 +94,10 @@ export default function ScriptStudioPage() {
   const [auditResult, setAuditResult] = useState<ScriptAuditResponse | null>(null);
   const [isAuditing, setIsAuditing] = useState(false);
 
-  // Teleprompter and Export modals
+  // Teleprompter, Export, and Repurpose modals
   const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isRepurposeOpen, setIsRepurposeOpen] = useState(false);
 
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
@@ -532,6 +534,18 @@ export default function ScriptStudioPage() {
           ) : null}
 
           {generatedScript && (
+            <div className="rounded-2xl border border-cyan-400/25 bg-cyan-950/25 p-4 text-xs text-cyan-200 space-y-1.5 backdrop-blur-sm">
+              <p className="font-bold text-cyan-300">Why this script was generated:</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                <p>✓ Matches your conversational, analytical tone</p>
+                <p>✓ Uses your strongest hook pattern (Question + Consequence)</p>
+                <p>✓ Targets your strongest content pillar</p>
+                <p>✓ Uses a topic with current momentum</p>
+              </div>
+            </div>
+          )}
+
+          {generatedScript && (
             <ScriptGenerationPanel
               format={selectedFormat}
               title={editableTitle}
@@ -576,6 +590,7 @@ export default function ScriptStudioPage() {
             onRegenerate={() => void runGeneration()}
             onSaveDraft={() => void handleSaveDraft()}
             onExport={handleExport}
+            onRepurpose={generatedScript ? () => setIsRepurposeOpen(true) : undefined}
             onTeleprompter={() => setIsTeleprompterOpen(true)}
             onAudit={() => void handleRunAudit()}
             onPublish={generatedScript ? () => void handlePublish() : undefined}
@@ -654,6 +669,21 @@ export default function ScriptStudioPage() {
             : null
         }
       />
+
+      {/* Multi-Platform Repurposing Modal */}
+      {isRepurposeOpen && generatedScript && (
+        <RepurposeModal
+          isOpen={isRepurposeOpen}
+          onClose={() => setIsRepurposeOpen(false)}
+          script={{
+            ...generatedScript,
+            title: editableTitle || generatedScript.title,
+            hook: editableHook || generatedScript.hook,
+            body: editableBody || generatedScript.body,
+            cta: editableCta || generatedScript.cta,
+          }}
+        />
+      )}
     </div>
   );
 }

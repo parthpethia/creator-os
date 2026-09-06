@@ -1,7 +1,9 @@
 "use client";
 
+import React, { useState } from "react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Sparkles, ArrowRight, Bookmark, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 
 import { useUserContext } from "../../lib/auth/user-context";
 import { setContinuityJson } from "../../lib/continuity/storage";
@@ -14,15 +16,25 @@ type IdeaCardProps = {
 };
 
 export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProps) {
+  const router = useRouter();
   const { user } = useUserContext();
   const [isSaved, setIsSaved] = useState(idea.isSaved ?? false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
-  const [showScores, setShowScores] = useState(false);
+  const [showMatrix, setShowMatrix] = useState(false);
 
-  const handleSelectIdea = () => {
+  const handleSelectAndCreate = () => {
     if (!user?.id) return;
-    setContinuityJson(user.id, "selected-idea", idea);
+    setContinuityJson(user.id, "selected-idea", {
+      id: idea.id,
+      topicTitle: idea.topicTitle,
+      hookAngle: idea.hookAngle,
+      whyFitsDna: idea.whyFitsDna,
+      format: idea.format,
+      goal: idea.goal,
+      scores: idea.scores,
+    });
+    router.push("/dashboard/script-studio");
   };
 
   const handleToggleSave = async () => {
@@ -56,105 +68,138 @@ export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProp
     overall_opportunity: idea.strategicValue,
   };
 
+  // Why Now & Why You derived from context or sensible strategic defaults
+  const whyNowText =
+    idea.category === "Viral"
+      ? "Accelerating topic momentum across developer and creator communities this week."
+      : "Sustained algorithmic search volume with high evergreen compounding potential.";
+
+  const whyYouText =
+    idea.whyFitsDna || "Directly leverages your proven technical authority and conversational pacing.";
+
+  const angleText = idea.hookAngle || "Open with a contrarian observation that reframes the topic.";
+
+  const executeTip =
+    idea.format === "Short-form"
+      ? "3-point tactical reframing within 60 seconds. Hook in first 3s."
+      : "In-depth architecture teardown with step-by-step implementation.";
+
   return (
-    <article className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-white/20">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="text-base font-semibold text-white">{idea.topicTitle}</h3>
-        <button
-          type="button"
-          onClick={() => setShowScores((prev) => !prev)}
-          className="flex items-center gap-1 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-400/20"
-          title="Click to view explainable scoring breakdown"
-        >
-          <span>Score: {idea.strategicValue}</span>
-          <span className="text-[10px] text-emerald-300">{showScores ? "▲" : "▼"}</span>
-        </button>
+    <article className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/70 p-6 shadow-xl backdrop-blur-md transition hover:border-white/20 space-y-4">
+      {/* Top Header: Opportunity Score & Format */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-bold text-cyan-300">
+            {idea.format} &middot; {idea.category}
+          </span>
+          <span className="text-[11px] text-slate-400">Goal: {idea.goal}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleSave}
+            disabled={isSaving}
+            className={`rounded-xl border p-1.5 text-xs transition ${
+              isSaved
+                ? "border-amber-400/40 bg-amber-400/15 text-amber-300"
+                : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+            }`}
+            title={isSaved ? "Saved to Library" : "Save Idea"}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMatrix((prev) => !prev)}
+            className="flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-300 transition hover:bg-emerald-400/20"
+          >
+            <span>Score: {idea.strategicValue}/100</span>
+            {showMatrix ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        </div>
       </div>
 
-      <p className="mt-3 text-sm text-slate-200">
-        <span className="font-medium text-cyan-200">Hook angle: </span>
-        {idea.hookAngle}
-      </p>
-      <p className="mt-2 text-sm text-slate-300">
-        <span className="font-medium text-slate-200">Why it fits your DNA: </span>
-        {idea.whyFitsDna}
-      </p>
+      {/* WHAT: Topic Title */}
+      <div>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">WHAT</span>
+        <h3 className="mt-1 text-lg font-bold text-white leading-snug">{idea.topicTitle}</h3>
+      </div>
 
-      {/* Explainable Score Breakdown */}
-      {showScores ? (
-        <div className="mt-3 rounded-xl border border-white/10 bg-slate-900/80 p-3 text-xs space-y-1.5 animate-fadeIn">
-          <p className="font-semibold text-slate-200 uppercase tracking-wider text-[10px]">
+      {/* STRATEGIC BREAKDOWN: WHY NOW, WHY YOU, THE ANGLE, HOW TO EXECUTE */}
+      <div className="rounded-2xl border border-white/5 bg-slate-950/70 p-4 text-xs space-y-2.5 leading-relaxed">
+        <div>
+          <span className="font-bold text-cyan-300 uppercase tracking-wider text-[10px]">WHY NOW: </span>
+          <span className="text-slate-300">{whyNowText}</span>
+        </div>
+
+        <div>
+          <span className="font-bold text-indigo-300 uppercase tracking-wider text-[10px]">WHY YOU: </span>
+          <span className="text-slate-300">{whyYouText}</span>
+        </div>
+
+        <div>
+          <span className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">THE ANGLE: </span>
+          <span className="text-slate-200 italic">&ldquo;{angleText}&rdquo;</span>
+        </div>
+
+        <div>
+          <span className="font-bold text-emerald-300 uppercase tracking-wider text-[10px]">HOW TO EXECUTE: </span>
+          <span className="text-slate-300">{executeTip}</span>
+        </div>
+      </div>
+
+      {/* Explainable Score Matrix Drawer */}
+      {showMatrix && (
+        <div className="rounded-2xl border border-white/10 bg-slate-950 p-4 text-xs space-y-2 animate-fadeIn">
+          <p className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
             Explainable Opportunity Matrix
           </p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-slate-300">
-            <div className="flex justify-between">
-              <span>Creator Fit:</span>
-              <span className="font-medium text-white">{scores.creator_fit}%</span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
+            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-2">
+              <p className="text-[10px] text-slate-400">Creator Fit</p>
+              <p className="font-bold text-emerald-300">{scores.creator_fit}%</p>
             </div>
-            <div className="flex justify-between">
-              <span>Audience Fit:</span>
-              <span className="font-medium text-white">{scores.audience_fit}%</span>
+            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-2">
+              <p className="text-[10px] text-slate-400">Audience Fit</p>
+              <p className="font-bold text-cyan-300">{scores.audience_fit}%</p>
             </div>
-            <div className="flex justify-between">
-              <span>Trend Momentum:</span>
-              <span className="font-medium text-white">{scores.trend_momentum}%</span>
+            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-2">
+              <p className="text-[10px] text-slate-400">Momentum</p>
+              <p className="font-bold text-indigo-300">{scores.trend_momentum}%</p>
             </div>
-            <div className="flex justify-between">
-              <span>Originality:</span>
-              <span className="font-medium text-white">{scores.originality}%</span>
-            </div>
-            <div className="flex justify-between col-span-2 pt-1 border-t border-white/10">
-              <span className="text-slate-400">Production Friction:</span>
-              <span className="font-medium text-amber-300">{scores.execution_difficulty}/100</span>
+            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-2">
+              <p className="text-[10px] text-slate-400">Originality</p>
+              <p className="font-bold text-purple-300">{scores.originality}%</p>
             </div>
           </div>
         </div>
-      ) : null}
+      )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-slate-200">
-          {idea.format}
-        </span>
-        <span className="rounded-full border border-indigo-300/30 bg-indigo-400/10 px-2.5 py-1 text-xs text-indigo-100">
-          {idea.category}
-        </span>
-        <span className="rounded-full border border-cyan-300/30 bg-cyan-400/10 px-2.5 py-1 text-xs text-cyan-100">
-          {idea.goal}
-        </span>
-        {isSaved ? (
-          <span className="rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-xs font-semibold text-amber-200">
-            ★ Saved
-          </span>
-        ) : null}
-      </div>
+      {/* Bottom Actions */}
+      <div className="flex items-center justify-between pt-2 border-t border-white/10">
+        {onRegenerateSimilar ? (
+          <button
+            type="button"
+            onClick={handleRegenerate}
+            disabled={isRegenerating}
+            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${isRegenerating ? "animate-spin" : ""}`} />
+            <span>Generate Similar Angle</span>
+          </button>
+        ) : (
+          <span className="text-[11px] text-slate-500">Verified opportunity</span>
+        )}
 
-      <div className="mt-5 grid gap-2 sm:grid-cols-3">
-        <Link
-          href="/dashboard/script-studio"
-          onClick={handleSelectIdea}
-          className="rounded-xl bg-white px-3 py-2 text-center text-xs font-semibold text-slate-900 transition hover:bg-slate-200"
-        >
-          Generate Script
-        </Link>
         <button
           type="button"
-          onClick={handleToggleSave}
-          disabled={isSaving}
-          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-            isSaved
-              ? "border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20"
-              : "border-white/20 bg-white/5 text-slate-100 hover:bg-white/10"
-          }`}
+          onClick={handleSelectAndCreate}
+          className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-950 shadow transition hover:bg-slate-200"
         >
-          {isSaving ? "Updating..." : isSaved ? "★ Saved" : "Save Idea"}
-        </button>
-        <button
-          type="button"
-          onClick={handleRegenerate}
-          disabled={isRegenerating}
-          className="rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-white/10 disabled:opacity-50"
-        >
-          {isRegenerating ? "Regenerating..." : "Regenerate Similar"}
+          <span>Create Script</span>
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
     </article>

@@ -3,14 +3,26 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import {
+  Share2,
+  Copy,
+  Archive,
+  BookOpen,
+  Video,
+  FileText,
+  Search,
+  ExternalLink,
+  Sparkles,
+} from "lucide-react";
 
 import { useUserContext } from "../../../lib/auth/user-context";
 import { listScripts, getLatestIdeas, type GeneratedScriptOut, type IdeaOut } from "../../../lib/api";
 import { setContinuityJson } from "../../../lib/continuity/storage";
 import { TeleprompterModal } from "../../../components/script-studio/teleprompter-modal";
 import { ExportModal } from "../../../components/script-studio/export-modal";
+import { RepurposeModal } from "../../../components/script-studio/repurpose-modal";
 
-type TabView = "All" | "Drafts" | "Ready to Record" | "Published" | "Saved Ideas";
+type TabView = "All" | "Drafts" | "Ready to Record" | "Published" | "Saved Ideas" | "Archived";
 
 export default function ContentLibraryPage() {
   const router = useRouter();
@@ -18,6 +30,7 @@ export default function ContentLibraryPage() {
   const [activeTab, setActiveTab] = useState<TabView>("All");
   const [scripts, setScripts] = useState<GeneratedScriptOut[]>([]);
   const [savedIdeas, setSavedIdeas] = useState<IdeaOut[]>([]);
+  const [archivedIds, setArchivedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState("All");
   const [isLoading, setIsLoading] = useState(true);
@@ -25,6 +38,7 @@ export default function ContentLibraryPage() {
   // Modals state
   const [selectedScriptForPrompter, setSelectedScriptForPrompter] = useState<GeneratedScriptOut | null>(null);
   const [selectedScriptForExport, setSelectedScriptForExport] = useState<GeneratedScriptOut | null>(null);
+  const [selectedScriptForRepurpose, setSelectedScriptForRepurpose] = useState<GeneratedScriptOut | null>(null);
 
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
@@ -63,6 +77,20 @@ export default function ContentLibraryPage() {
     router.push("/dashboard/script-studio");
   };
 
+  const handleDuplicate = (script: GeneratedScriptOut) => {
+    const duplicated: GeneratedScriptOut = {
+      ...script,
+      id: "dup-" + Date.now(),
+      title: `${script.title || "Draft"} (Copy)`,
+      is_published: false,
+    };
+    setScripts((prev) => [duplicated, ...prev]);
+  };
+
+  const handleArchive = (scriptId: string) => {
+    setArchivedIds((prev) => [...prev, scriptId]);
+  };
+
   const handleOpenIdeaInStudio = (idea: IdeaOut) => {
     if (!userId) return;
     setContinuityJson(userId, "selected-idea", {
@@ -78,6 +106,10 @@ export default function ContentLibraryPage() {
 
   const filteredScripts = useMemo(() => {
     return scripts.filter((s) => {
+      const isArchived = archivedIds.includes(s.id);
+      if (activeTab === "Archived") return isArchived;
+      if (isArchived) return false;
+
       // Tab filter
       if (activeTab === "Drafts" && s.is_published) return false;
       if (activeTab === "Published" && !s.is_published) return false;
@@ -99,7 +131,7 @@ export default function ContentLibraryPage() {
 
       return true;
     });
-  }, [scripts, activeTab, formatFilter, searchQuery]);
+  }, [scripts, activeTab, archivedIds, formatFilter, searchQuery]);
 
   const filteredSavedIdeas = useMemo(() => {
     return savedIdeas.filter((i) => {
@@ -119,28 +151,32 @@ export default function ContentLibraryPage() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Content Engine</p>
-        <h1 className="mt-3 text-3xl font-semibold text-white md:text-4xl">Content Library</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300 md:text-base">
-          All your AI-generated scripts, drafts, published assets, and saved opportunity angles in one persistent repository.
-        </p>
+      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 md:p-8 backdrop-blur-md">
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
+            Content Command Center
+          </span>
+          <h1 className="text-3xl font-extrabold text-white md:text-4xl">Content Library</h1>
+          <p className="max-w-2xl text-xs leading-relaxed text-slate-300 md:text-sm">
+            All your AI-generated scripts, drafts, published assets, and saved opportunity angles in one persistent repository.
+          </p>
+        </div>
 
         {/* View Tabs */}
-        <div className="mt-6 flex flex-wrap gap-2 border-b border-white/10 pb-4">
-          {(["All", "Drafts", "Ready to Record", "Published", "Saved Ideas"] as const).map((tab) => (
+        <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+          {(["All", "Drafts", "Ready to Record", "Published", "Saved Ideas", "Archived"] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeTab === tab
                   ? "bg-white text-slate-950 shadow"
                   : "border border-white/10 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
               }`}
             >
               {tab}
-              {tab === "Drafts" ? ` (${scripts.filter((s) => !s.is_published).length})` : null}
+              {tab === "Drafts" ? ` (${scripts.filter((s) => !s.is_published && !archivedIds.includes(s.id)).length})` : null}
               {tab === "Published" ? ` (${scripts.filter((s) => s.is_published).length})` : null}
               {tab === "Saved Ideas" ? ` (${savedIdeas.length})` : null}
             </button>
@@ -150,13 +186,14 @@ export default function ContentLibraryPage() {
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex-1 max-w-md">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3.5 top-3 h-3.5 w-3.5 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by topic, hook, or keywords..."
-            className="w-full rounded-xl border border-white/10 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+            placeholder="Search by title, hook, or keywords..."
+            className="w-full rounded-2xl border border-white/10 bg-slate-950 pl-9 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
           />
         </div>
 
@@ -178,17 +215,16 @@ export default function ContentLibraryPage() {
 
       {/* Content Feed */}
       {isLoading ? (
-        <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center text-sm text-slate-400">
+        <section className="rounded-3xl border border-white/10 bg-white/[0.03] p-12 text-center text-xs text-slate-400">
           Loading library assets...
         </section>
       ) : activeTab === "Saved Ideas" ? (
-        /* Saved Ideas View */
         filteredSavedIdeas.length === 0 ? (
-          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
-            <p className="text-sm text-slate-300">No saved ideas found.</p>
+          <section className="rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-300">No saved ideas found.</p>
             <Link
               href="/dashboard/idea-lab"
-              className="mt-3 inline-flex rounded-xl bg-white px-4 py-2 text-xs font-semibold text-slate-900"
+              className="inline-flex rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-950"
             >
               Explore Idea Lab
             </Link>
@@ -196,28 +232,28 @@ export default function ContentLibraryPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {filteredSavedIdeas.map((idea) => (
-              <article key={idea.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3">
+              <article key={idea.id} className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 space-y-3">
                 <div className="flex items-start justify-between">
-                  <h3 className="text-base font-semibold text-white">{idea.topic_title}</h3>
+                  <h3 className="text-base font-bold text-white">{idea.topic_title}</h3>
                   <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-xs text-amber-200">
                     ★ Saved
                   </span>
                 </div>
-                <p className="text-sm text-slate-200">
+                <p className="text-xs text-slate-200">
                   <span className="text-cyan-300 font-medium">Hook: </span>
                   {idea.hook_angle}
                 </p>
-                <div className="flex items-center gap-2 pt-2 border-t border-white/10">
-                  <span className="rounded-full border border-white/10 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-300">
+                <div className="flex items-center gap-2 pt-3 border-t border-white/10">
+                  <span className="rounded-md border border-white/10 bg-slate-950 px-2.5 py-0.5 text-[11px] text-slate-300">
                     {idea.recommended_format}
                   </span>
-                  <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">
+                  <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] font-bold text-cyan-200">
                     Score: {idea.strategic_value_score}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleOpenIdeaInStudio(idea)}
-                    className="ml-auto rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200 transition"
+                    className="ml-auto rounded-xl bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-slate-200"
                   >
                     Open in Studio
                   </button>
@@ -227,29 +263,38 @@ export default function ContentLibraryPage() {
           </div>
         )
       ) : filteredScripts.length === 0 ? (
-        /* Empty State */
-        <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-3">
-          <p className="text-sm text-slate-300">Your first script is 2 minutes away.</p>
-          <p className="text-xs text-slate-400">Select an idea from Idea Lab or generate a script to build your library.</p>
-          <Link
-            href="/dashboard/idea-lab"
-            className="inline-flex rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-200"
-          >
-            Create from an Idea
-          </Link>
+        <section className="rounded-3xl border border-white/10 bg-white/[0.03] p-12 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-300">No scripts matching this view.</p>
+          <p className="text-xs text-slate-400">Select an opportunity in Idea Lab or generate a new script draft.</p>
+          <div className="pt-2">
+            <Link
+              href="/dashboard/idea-lab"
+              className="inline-flex rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-slate-200"
+            >
+              Explore Idea Lab
+            </Link>
+          </div>
         </section>
       ) : (
-        /* Scripts Grid */
+        /* Scripts Grid with Command Center Actions */
         <div className="grid gap-4 lg:grid-cols-2">
           {filteredScripts.map((script) => (
             <article
               key={script.id}
-              className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3 hover:border-white/20 transition"
+              className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 space-y-4 hover:border-white/20 transition backdrop-blur-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-base font-semibold text-white">{script.title || "Untitled Draft"}</h3>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-white">{script.title || "Untitled Draft"}</h3>
+                  <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <span>Format: {script.selected_format}</span>
+                    <span>&middot;</span>
+                    <span>Voice Match: {script.voice_match_score}%</span>
+                  </div>
+                </div>
+
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
                     script.is_published
                       ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
                       : "border-slate-500/30 bg-slate-500/10 text-slate-300"
@@ -259,46 +304,77 @@ export default function ContentLibraryPage() {
                 </span>
               </div>
 
-              <p className="text-sm text-slate-200 line-clamp-2">
-                <span className="text-cyan-300 font-medium">Hook: </span>
+              <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                <span className="text-cyan-300 font-semibold">Hook: </span>
                 {script.hook}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                <span className="rounded-full border border-white/10 bg-slate-900 px-2.5 py-0.5 text-slate-300 capitalize">
-                  {script.selected_format}
-                </span>
-                <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-emerald-200">
-                  Voice Match: {script.voice_match_score}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 pt-3 border-t border-white/10">
+              {/* Action Bar: Open, Duplicate, Repurpose, Export, Archive */}
+              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10 text-xs">
                 <button
                   type="button"
                   onClick={() => handleOpenInStudio(script)}
-                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200 transition"
+                  className="rounded-xl bg-white px-3 py-1.5 font-bold text-slate-950 hover:bg-slate-200 transition"
                 >
                   Open in Studio
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedScriptForRepurpose(script)}
+                  className="flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-1.5 font-semibold text-indigo-300 hover:bg-indigo-500/20 transition"
+                  title="Generate multi-platform derivatives"
+                >
+                  <Share2 className="h-3 w-3" />
+                  <span>Repurpose</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setSelectedScriptForPrompter(script)}
-                  className="rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-400/20 transition"
+                  className="rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 font-semibold text-cyan-300 hover:bg-cyan-400/20 transition"
                 >
                   Teleprompter
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setSelectedScriptForExport(script)}
-                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10 transition"
+                  className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 font-medium text-slate-300 hover:bg-white/10 transition"
                 >
                   Export
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDuplicate(script)}
+                  className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-slate-400 hover:text-white"
+                  title="Duplicate draft"
+                >
+                  <Copy className="h-3 w-3" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleArchive(script.id)}
+                  className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-slate-400 hover:text-rose-300"
+                  title="Archive script"
+                >
+                  <Archive className="h-3 w-3" />
                 </button>
               </div>
             </article>
           ))}
         </div>
+      )}
+
+      {/* Repurpose Modal */}
+      {selectedScriptForRepurpose && (
+        <RepurposeModal
+          isOpen={Boolean(selectedScriptForRepurpose)}
+          onClose={() => setSelectedScriptForRepurpose(null)}
+          script={selectedScriptForRepurpose}
+        />
       )}
 
       {/* Teleprompter Modal */}

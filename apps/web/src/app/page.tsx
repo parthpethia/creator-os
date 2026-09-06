@@ -1,141 +1,719 @@
-export default function HomePage() {
-  const steps = [
-    {
-      title: "Upload Your Scripts",
-      description: "Bring your best-performing scripts, drafts, and long-form notes into one intelligence layer.",
-    },
-    {
-      title: "Learn Your Creator DNA",
-      description: "CreatorOS maps your voice, narrative rhythm, and signature patterns into a reusable profile.",
-    },
-    {
-      title: "Discover Better Ideas",
-      description: "Get high-leverage concepts aligned to your niche, audience intent, and content goals.",
-    },
-    {
-      title: "Generate Scripts in Your Voice",
-      description: "Produce ready-to-record scripts that sound unmistakably like you, not generic AI copy.",
-    },
-  ];
+"use client";
 
-  const benefits = [
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Sparkles,
+  ArrowRight,
+  TrendingUp,
+  Brain,
+  Layers,
+  FileText,
+  ShieldCheck,
+  Zap,
+  CheckCircle2,
+  XCircle,
+  BarChart3,
+  RefreshCw,
+  HelpCircle,
+  Sliders,
+  ChevronDown,
+} from "lucide-react";
+
+export default function HomePage() {
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [interactiveHookFixed, setInteractiveHookFixed] = useState(false);
+
+  const faqs = [
     {
-      title: "Personalized",
-      description:
-        "CreatorOS learns your tone, pacing, and structure so every output feels authentically yours.",
+      q: "How does CreatorOS learn my voice without sounding like ChatGPT?",
+      a: "CreatorOS ingests your actual past content (PDFs, scripts, YouTube transcripts), extracts your signature rhetorical devices, sentence length distributions, contrarian vocabulary, and negative rules (words you never say). Generations are scored against your baseline with measurable DNA fidelity scores.",
     },
     {
-      title: "Strategic",
-      description:
-        "Go beyond random prompts with focused content ideas tailored to your audience and goals.",
+      q: "Does CreatorOS work completely free without expensive API keys?",
+      a: "Yes! CreatorOS is built free-first. You can connect your local Ollama instance (Llama 3.2, Qwen) at ₹0 / $0 spend with zero external data sharing, or connect a free hosted Groq tier key. Paid cloud models (OpenAI, Anthropic, Gemini) are optional BYOK.",
     },
     {
-      title: "Built for creators",
-      description:
-        "From research to script generation, every workflow is designed around creator velocity and quality.",
+      q: "How is Opportunity Intelligence different from a random prompt generator?",
+      a: "Prompt generators create generic brainstorm lists with zero context. CreatorOS identifies opportunities by cross-referencing external trend momentum with your historical audience resonance and Creator DNA. Every opportunity explains WHAT, WHY NOW, and WHY YOU with an explainable 0-100 score.",
+    },
+    {
+      q: "How does the closed-loop performance feedback work?",
+      a: "When you publish or record a script, performance signals (retention curve, reach, engagement) are attributed back to the script's hook style and topic. When a pattern wins (e.g. question hooks outperforming by 31%), CreatorOS surfaces the insight and offers a verified update to your Creator DNA.",
     },
   ];
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
+    <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100 selection:bg-cyan-500/30">
+      {/* Dynamic Background Gradients */}
       <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-[-16rem] h-[40rem] w-[40rem] -translate-x-1/2 rounded-full bg-indigo-500/25 blur-3xl" />
-        <div className="absolute right-[-6rem] top-[8rem] h-[24rem] w-[24rem] rounded-full bg-cyan-400/20 blur-3xl" />
-        <div className="absolute left-[-8rem] top-[20rem] h-[22rem] w-[22rem] rounded-full bg-fuchsia-500/15 blur-3xl" />
+        <div className="absolute left-1/2 top-[-14rem] h-[44rem] w-[50rem] -translate-x-1/2 rounded-full bg-cyan-500/15 blur-[120px]" />
+        <div className="absolute right-[-8rem] top-[14rem] h-[28rem] w-[28rem] rounded-full bg-indigo-500/15 blur-[100px]" />
+        <div className="absolute left-[-10rem] top-[36rem] h-[26rem] w-[26rem] rounded-full bg-fuchsia-500/10 blur-[100px]" />
+        <div className="absolute right-[-4rem] top-[80rem] h-[32rem] w-[32rem] rounded-full bg-cyan-600/10 blur-[120px]" />
       </div>
 
-      <section className="mx-auto max-w-6xl px-6 pb-16 pt-24 md:px-10 md:pt-32">
-        <div className="mx-auto max-w-5xl text-center">
-          <p className="inline-flex rounded-full border border-white/15 bg-white/5 px-4 py-1 text-xs uppercase tracking-[0.18em] text-slate-300">
-            CreatorOS
-          </p>
-          <h1 className="mt-6 text-balance bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-4xl font-semibold leading-tight text-transparent md:text-7xl">
-            Your AI Operating System for Content Creation
-          </h1>
-          <p className="mx-auto mt-6 max-w-3xl text-pretty text-base leading-relaxed text-slate-300 md:text-xl">
-            Upload your past content, discover better ideas, and generate scripts in your voice.
-          </p>
-          <p className="mx-auto mt-4 max-w-2xl text-sm text-slate-400 md:text-base">
-            Stop staring at blank pages. Build a repeatable creative engine that turns your history into your edge.
-          </p>
-          <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <a
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/80 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-cyan-400 to-indigo-500 font-bold text-slate-950 shadow-md shadow-cyan-500/20">
+              C
+            </div>
+            <span className="text-lg font-bold tracking-tight text-white">CreatorOS</span>
+            <span className="hidden rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300 sm:inline-block">
+              Free-First AI
+            </span>
+          </div>
+
+          <div className="hidden items-center gap-6 text-sm font-medium text-slate-300 md:flex">
+            <a href="#creator-dna" className="transition hover:text-white">
+              Creator DNA
+            </a>
+            <a href="#opportunity" className="transition hover:text-white">
+              Opportunities
+            </a>
+            <a href="#script-studio" className="transition hover:text-white">
+              Script Studio
+            </a>
+            <a href="#closed-loop" className="transition hover:text-white">
+              Closed Loop
+            </a>
+            <a href="#faq" className="transition hover:text-white">
+              FAQ
+            </a>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Link
+              href="/dashboard/demo"
+              className="hidden rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20 sm:inline-flex"
+            >
+              5-Min VC Demo
+            </Link>
+            <Link
               href="/auth/signup"
-              className="inline-flex items-center justify-center rounded-xl bg-white px-7 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
+              className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-slate-950 shadow transition hover:bg-slate-200"
             >
-              Get Started
-            </a>
-            <a
-              href="#how-it-works"
-              className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/5 px-7 py-3 text-sm font-semibold text-slate-100 transition hover:bg-white/10"
-            >
-              See How It Works
-            </a>
-          </div>
-          <div className="mt-12 grid gap-3 text-left sm:grid-cols-3">
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Creator DNA</p>
-              <p className="mt-2 text-sm text-slate-200">Train on your proven voice patterns</p>
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Idea Intelligence</p>
-              <p className="mt-2 text-sm text-slate-200">Find ideas with strategic upside</p>
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Script Studio</p>
-              <p className="mt-2 text-sm text-slate-200">Generate ready-to-publish scripts faster</p>
-            </div>
+              Start Free
+            </Link>
           </div>
         </div>
-      </section>
+      </header>
 
-      <section id="how-it-works" className="mx-auto max-w-6xl px-6 py-14 md:px-10">
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur md:p-10">
-          <h2 className="text-2xl font-semibold text-white md:text-3xl">How It Works</h2>
-          <p className="mt-3 max-w-2xl text-slate-300">
-            A focused workflow designed to convert your creative history into consistent, high-performing output.
+      {/* Hero Section */}
+      <section className="mx-auto max-w-6xl px-6 pb-20 pt-20 md:pt-28">
+        <div className="mx-auto max-w-4xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-1.5 text-xs font-medium text-cyan-300 backdrop-blur-sm">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>The Closed-Loop Content Operating System</span>
+          </div>
+
+          <h1 className="mt-8 text-balance text-4xl font-extrabold tracking-tight text-white md:text-6xl lg:text-7xl">
+            Your AI operating system <span className="bg-gradient-to-r from-cyan-300 via-indigo-200 to-purple-300 bg-clip-text text-transparent">for content.</span>
+          </h1>
+
+          <p className="mx-auto mt-6 max-w-3xl text-pretty text-base leading-relaxed text-slate-300 md:text-xl">
+            CreatorOS learns your voice, understands what your audience responds to, finds your next opportunities, and helps turn them into content.
           </p>
-          <div className="mt-8 grid gap-4 md:grid-cols-2">
-            {steps.map((step, index) => (
-              <div
-                key={step.title}
-                className="rounded-xl border border-white/10 bg-slate-900/70 p-5 transition hover:border-white/20"
-              >
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-cyan-300">
-                  Step {index + 1}
-                </p>
-                <p className="mt-2 text-lg font-medium text-white">{step.title}</p>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">{step.description}</p>
+
+          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Link
+              href="/auth/signup"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-8 py-4 text-sm font-bold text-slate-950 shadow-xl shadow-white/10 transition hover:bg-slate-200 sm:w-auto"
+            >
+              <span>Start Creating Free</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/dashboard/demo"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/5 px-8 py-4 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/10 sm:w-auto"
+            >
+              <Zap className="h-4 w-4 text-amber-400" />
+              <span>See How It Works (5-Min Demo)</span>
+            </Link>
+          </div>
+
+          <p className="mt-4 text-xs text-slate-400">
+            ₹0 local Ollama inference supported &middot; No credit card required &middot; Tenant isolated
+          </p>
+        </div>
+
+        {/* Hero Interactive UI Preview: Today's High Opportunity */}
+        <div className="mx-auto mt-16 max-w-4xl">
+          <div className="overflow-hidden rounded-3xl border border-white/15 bg-slate-900/80 p-6 shadow-2xl backdrop-blur-xl md:p-8">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-300">
+                  Today&apos;s Opportunity
+                </span>
               </div>
-            ))}
+              <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-200">
+                Score: 94/100
+              </span>
+            </div>
+
+            <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+              <div className="space-y-3">
+                <span className="inline-block rounded-lg bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-300 uppercase tracking-wider">
+                  Contrarian Reframe &middot; YouTube Short
+                </span>
+                <h3 className="text-xl font-bold text-white md:text-2xl">
+                  &ldquo;Why most creators are using AI incorrectly&rdquo;
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  <span className="font-semibold text-cyan-300">Why this fits you: </span>
+                  Your audience repeatedly engages with your contrarian AI and developer workflow posts.
+                </p>
+              </div>
+
+              <Link
+                href="/dashboard/demo"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-cyan-400 px-6 py-3 text-xs font-bold text-slate-950 shadow-md transition hover:bg-cyan-300"
+              >
+                <span>Create This</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            {/* Score matrix breakdown */}
+            <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-6 sm:grid-cols-4">
+              <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Creator Fit</p>
+                <p className="mt-1 text-lg font-bold text-emerald-300">94%</p>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Audience Fit</p>
+                <p className="mt-1 text-lg font-bold text-cyan-300">91%</p>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Momentum</p>
+                <p className="mt-1 text-lg font-bold text-indigo-300">88%</p>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Originality</p>
+                <p className="mt-1 text-lg font-bold text-purple-300">84%</p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-6 py-16 md:px-10">
-        <div className="max-w-2xl">
-          <h2 className="text-2xl font-semibold text-white md:text-3xl">Why CreatorOS</h2>
-          <p className="mt-3 text-slate-300">
-            Category-defining creators win with systems, not bursts of inspiration. CreatorOS gives you that system.
+      {/* Section 2: Creator DNA */}
+      <section id="creator-dna" className="mx-auto max-w-6xl px-6 py-20 border-t border-white/10">
+        <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
+          <div className="space-y-4">
+            <span className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-400">
+              A High-Status Intellectual Asset
+            </span>
+            <h2 className="text-3xl font-extrabold text-white md:text-5xl">
+              Creator DNA &mdash; <br />
+              <span className="text-slate-400">Not generic system prompts.</span>
+            </h2>
+            <p className="text-sm leading-relaxed text-slate-300 md:text-base">
+              Generic AI forgets everything the moment you close the tab. CreatorOS maps your tone, rhythm, negative constraints, and audience resonance into a structured profile that evolves with every published video.
+            </p>
+            <div className="space-y-3 pt-2">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="h-5 w-5 shrink-0 text-cyan-400" />
+                <p className="text-xs text-slate-300">
+                  <strong className="text-white">Strict Negative Constraints:</strong> AI is explicitly blocked from using forbidden clich&eacute;s like &ldquo;game-changer&rdquo; or &ldquo;guys&rdquo;.
+                </p>
+              </div>
+              <div className="flex items-start gap-3">
+                <Brain className="h-5 w-5 shrink-0 text-indigo-400" />
+                <p className="text-xs text-slate-300">
+                  <strong className="text-white">Evidence-Based Confidence:</strong> Real confidence scores based on ingested scripts, not fabricated numbers.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Real UI Preview: Creator DNA */}
+          <div className="rounded-3xl border border-white/15 bg-slate-900/80 p-6 shadow-2xl backdrop-blur-xl md:p-8">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">YOUR CREATOR DNA</p>
+                <h4 className="text-lg font-bold text-white">Alex Sharma &middot; Tech & AI</h4>
+              </div>
+              <div className="rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3 py-1.5 text-right">
+                <p className="text-[10px] uppercase text-emerald-300">Confidence</p>
+                <p className="text-base font-bold text-emerald-200">87%</p>
+              </div>
+            </div>
+
+            <div className="mt-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">VOICE</p>
+                  <p className="mt-1 font-medium text-white">Direct &middot; Conversational &middot; Analytical</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">HOOK DNA</p>
+                  <p className="mt-1 font-medium text-white">Questions &middot; Contrarian &middot; Curiosity gaps</p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">CONTENT PILLARS</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {["AI Coding Tools", "Developer Productivity", "Full-Stack Architecture"].map((p) => (
+                    <span key={p} className="rounded-md border border-white/10 bg-slate-950 px-2 py-0.5 text-slate-300">
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">BRAND RULES</p>
+                <div className="mt-1.5 space-y-1">
+                  <div className="flex items-center gap-2 text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Always show real code within first 15s</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Keep hooks concise (&lt; 12 words)</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-rose-300">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Avoid generic motivational language</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-rose-300">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Never open with &ldquo;Hey guys&rdquo;</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-[11px] text-slate-400">
+                Based on: <strong>27 scripts</strong> &middot; <strong>14 videos</strong> &middot; <strong>8 performance signals</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 3: Opportunity Intelligence */}
+      <section id="opportunity" className="mx-auto max-w-6xl px-6 py-20 border-t border-white/10">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-400">
+            Beyond Generic Brainstorms
+          </span>
+          <h2 className="mt-3 text-3xl font-extrabold text-white md:text-5xl">
+            Opportunity Intelligence
+          </h2>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300 md:text-base">
+            Every concept comes with strategic proof: What to make, why now is the moment, and why your audience will care.
           </p>
         </div>
-        <div className="mt-8 grid gap-5 md:grid-cols-3">
-          {benefits.map((benefit) => (
-            <article
-              key={benefit.title}
-              className="rounded-2xl border border-white/10 bg-gradient-to-b from-white/10 to-white/0 p-6"
+
+        <div className="mt-12 grid gap-6 md:grid-cols-2">
+          {/* Card 1 */}
+          <article className="rounded-3xl border border-white/15 bg-slate-900/70 p-6 space-y-4 backdrop-blur-md">
+            <div className="flex items-start justify-between">
+              <span className="rounded-lg bg-cyan-400/10 border border-cyan-400/30 px-2.5 py-1 text-[11px] font-bold text-cyan-300">
+                Score: 94/100
+              </span>
+              <span className="text-xs text-slate-400">Viral Short-form</span>
+            </div>
+            <h3 className="text-lg font-bold text-white">
+              Why most developers are using AI coding assistants incorrectly
+            </h3>
+            <div className="space-y-2 rounded-xl border border-white/5 bg-slate-950/60 p-4 text-xs">
+              <p className="text-slate-300">
+                <strong className="text-cyan-300">WHY NOW: </strong>
+                AI coding tools are trending with 400% surge in adoption.
+              </p>
+              <p className="text-slate-300">
+                <strong className="text-indigo-300">WHY YOU: </strong>
+                Your audience historically engages 2.2x more on productivity teardowns.
+              </p>
+              <p className="text-slate-300">
+                <strong className="text-amber-300">THE ANGLE: </strong>
+                &ldquo;The biggest mistake with Cursor isn&apos;t the prompt &mdash; it&apos;s the context window.&rdquo;
+              </p>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-xs text-slate-400">Execution: 3-step reframing</span>
+              <Link
+                href="/dashboard/demo"
+                className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200"
+              >
+                Create Script
+              </Link>
+            </div>
+          </article>
+
+          {/* Card 2 */}
+          <article className="rounded-3xl border border-white/15 bg-slate-900/70 p-6 space-y-4 backdrop-blur-md">
+            <div className="flex items-start justify-between">
+              <span className="rounded-lg bg-emerald-400/10 border border-emerald-400/30 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                Score: 91/100
+              </span>
+              <span className="text-xs text-slate-400">Authority Long-form</span>
+            </div>
+            <h3 className="text-lg font-bold text-white">
+              The 3-Tier AI Stack I Use to Ship Production Apps at 3x Speed
+            </h3>
+            <div className="space-y-2 rounded-xl border border-white/5 bg-slate-950/60 p-4 text-xs">
+              <p className="text-slate-300">
+                <strong className="text-cyan-300">WHY NOW: </strong>
+                Multimodal reasoning models just dropped inference latency by 60%.
+              </p>
+              <p className="text-slate-300">
+                <strong className="text-indigo-300">WHY YOU: </strong>
+                Your 3-step framework posts outperform single-tip posts by 1.8x.
+              </p>
+              <p className="text-slate-300">
+                <strong className="text-amber-300">THE ANGLE: </strong>
+                &ldquo;Stop asking ChatGPT to write your entire app. Here is how senior engineers stack models.&rdquo;
+              </p>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-xs text-slate-400">Execution: Architecture teardown</span>
+              <Link
+                href="/dashboard/demo"
+                className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200"
+              >
+                Create Script
+              </Link>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Section 4: Script Studio & Actionable Reviewer Demo */}
+      <section id="script-studio" className="mx-auto max-w-6xl px-6 py-20 border-t border-white/10">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-400">
+            The Hero Creation Workspace
+          </span>
+          <h2 className="mt-3 text-3xl font-extrabold text-white md:text-5xl">
+            Script Studio &amp; Actionable Reviewer
+          </h2>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300 md:text-base">
+            Compare A/B/C variants scored by DNA fidelity, then audit your hook before recording. Try the live interactive fix below:
+          </p>
+        </div>
+
+        {/* Live Interactive Script Studio Demo */}
+        <div className="mx-auto mt-12 max-w-5xl rounded-3xl border border-white/15 bg-slate-900/80 p-6 shadow-2xl backdrop-blur-xl md:p-8">
+          {/* Variant Comparison Bar */}
+          <div className="mb-6 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+              Generated Script Variants (A/B/C Comparison)
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3 text-xs">
+              <div className="rounded-xl border border-white/10 bg-slate-900 p-3">
+                <p className="font-bold text-white">A &mdash; Your Signature Voice</p>
+                <p className="mt-1 text-slate-400">DNA Fidelity: 96% &middot; Hook: 82%</p>
+              </div>
+              <div className="rounded-xl border border-cyan-400/40 bg-cyan-400/10 p-3 ring-1 ring-cyan-400/30">
+                <div className="flex items-center justify-between">
+                  <p className="font-bold text-cyan-300">B &mdash; High Curiosity</p>
+                  <span className="rounded-full bg-cyan-400 text-[10px] font-extrabold text-slate-950 px-2 py-0.5">
+                    Recommended
+                  </span>
+                </div>
+                <p className="mt-1 text-cyan-200">DNA Fidelity: 81% &middot; Hook: 94%</p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-slate-900 p-3">
+                <p className="font-bold text-white">C &mdash; Contrarian Reframe</p>
+                <p className="mt-1 text-slate-400">DNA Fidelity: 78% &middot; Hook: 97%</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            {/* Script Column */}
+            <div className="lg:col-span-2 space-y-4">
+              <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">Opening Hook</span>
+                  <span className="text-xs text-slate-400">First 3 seconds</span>
+                </div>
+                <p className="text-sm font-semibold text-white">
+                  {interactiveHookFixed
+                    ? "The biggest mistake engineers make with Cursor isn't the prompt — it's the context window."
+                    : "In this video I am going to explain how to use Cursor properly."}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-5 space-y-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Narrative Body</span>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  When you paste 500 lines into an LLM context, you dilute attention across boilerplate. Instead: pin interface signatures only, specify return types before code, and prompt for the test first.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-5 space-y-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Call to Action</span>
+                <p className="text-xs text-slate-300">
+                  Save this video for your next sprint and test the context-first method today.
+                </p>
+              </div>
+            </div>
+
+            {/* AI Reviewer Actionable Column */}
+            <div className="rounded-2xl border border-white/15 bg-slate-950/90 p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">AI Script Auditor</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold transition-all ${
+                    interactiveHookFixed
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                      : "bg-amber-500/20 text-amber-300 border border-amber-400/30"
+                  }`}
+                >
+                  Hook: {interactiveHookFixed ? "91% ↑" : "72%"}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-slate-900/80 p-3.5 space-y-2 text-xs">
+                <p className="font-semibold text-amber-300">Friction Identified:</p>
+                <p className="text-slate-300 leading-relaxed">
+                  {interactiveHookFixed
+                    ? "✓ Hook now opens with an immediate consequence and curiosity gap."
+                    : "The first sentence explains the topic before creating curiosity."}
+                </p>
+
+                <p className="font-semibold text-cyan-300 pt-1">Actionable Fix:</p>
+                <p className="text-slate-300 italic">
+                  {interactiveHookFixed
+                    ? "High retention pattern applied."
+                    : "Open with a specific consequence instead of 'In this video'."}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setInteractiveHookFixed((prev) => !prev)}
+                  className={`mt-2 w-full rounded-xl py-2 text-xs font-bold transition ${
+                    interactiveHookFixed
+                      ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      : "bg-cyan-400 text-slate-950 hover:bg-cyan-300"
+                  }`}
+                >
+                  {interactiveHookFixed ? "Undo Fix (Revert to 72)" : "Apply Fix (Hook 72 → 91 ↑)"}
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-white/5 bg-slate-900/40 p-3 text-[11px] text-slate-400 space-y-1">
+                <div className="flex justify-between">
+                  <span>Retention Risk:</span>
+                  <span className="text-emerald-400 font-semibold">Low</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>DNA Fidelity:</span>
+                  <span className="text-indigo-300 font-semibold">94%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 5: Closed-Loop Flywheel */}
+      <section id="closed-loop" className="mx-auto max-w-6xl px-6 py-20 border-t border-white/10">
+        <div className="mx-auto max-w-3xl text-center">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-400">
+            The Moat Narrative
+          </span>
+          <h2 className="mt-3 text-3xl font-extrabold text-white md:text-5xl">
+            The Closed-Loop Flywheel
+          </h2>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300 md:text-base">
+            Every piece of published content feeds performance intelligence back into your Creator DNA.
+          </p>
+        </div>
+
+        {/* Visual Flywheel Steps */}
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+          {[
+            { step: "1. UNDERSTAND", title: "Creator DNA", desc: "Maps voice, tone, rules, pillars." },
+            { step: "2. DISCOVER", title: "Opportunities", desc: "Finds high-upside concepts." },
+            { step: "3. CREATE", title: "Script Studio", desc: "Generates in your voice." },
+            { step: "4. REVIEW", title: "AI Audit", desc: "Catches drop-off risks before record." },
+            { step: "5. MEASURE", title: "Performance", desc: "Tracks views, retention, ctr." },
+            { step: "6. LEARN", title: "DNA Evolution", desc: "Compounding creator intelligence." },
+          ].map((item, idx) => (
+            <div
+              key={item.step}
+              className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 text-center transition hover:border-cyan-400/40 hover:bg-slate-900/90"
             >
-              <h3 className="text-lg font-semibold text-white">{benefit.title}</h3>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">{benefit.description}</p>
-            </article>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
+                {item.step}
+              </span>
+              <p className="mt-2 text-sm font-bold text-white">{item.title}</p>
+              <p className="mt-1 text-xs text-slate-400 leading-relaxed">{item.desc}</p>
+            </div>
           ))}
         </div>
       </section>
 
-      <footer className="mx-auto mt-8 max-w-6xl border-t border-white/10 px-6 py-10 md:px-10">
-        <div className="flex flex-col items-center justify-between gap-4 text-sm text-slate-400 md:flex-row">
-          <p>© {new Date().getFullYear()} CreatorOS. All rights reserved.</p>
-          <p>Built for creators building the next category leaders.</p>
+      {/* Section 6: Competitive Frame */}
+      <section className="mx-auto max-w-5xl px-6 py-20 border-t border-white/10">
+        <h2 className="text-center text-2xl font-bold text-white md:text-4xl">
+          How CreatorOS Compares
+        </h2>
+
+        <div className="mt-10 grid gap-6 md:grid-cols-2">
+          {/* Generic AI Box */}
+          <div className="rounded-3xl border border-white/10 bg-slate-950/60 p-6 space-y-4">
+            <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-400">
+              Generic AI (ChatGPT, Claude, Wrappers)
+            </span>
+            <div className="space-y-3 pt-2 text-xs text-slate-400">
+              <div className="flex items-center gap-2">
+                <XCircle className="h-4 w-4 text-rose-400" />
+                <span>One-way prompt-to-text with zero historical memory</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <XCircle className="h-4 w-4 text-rose-400" />
+                <span>Sounds like generic internet consensus, not your voice</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <XCircle className="h-4 w-4 text-rose-400" />
+                <span>No understanding of what your specific audience watches</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <XCircle className="h-4 w-4 text-rose-400" />
+                <span>Never learns from what actually worked or flopped</span>
+              </div>
+            </div>
+          </div>
+
+          {/* CreatorOS Box */}
+          <div className="rounded-3xl border border-cyan-400/40 bg-gradient-to-br from-cyan-950/30 to-slate-900/80 p-6 space-y-4 shadow-xl">
+            <span className="rounded-md bg-cyan-400/20 px-2.5 py-1 text-xs font-bold text-cyan-300">
+              CreatorOS Closed-Loop Operating System
+            </span>
+            <div className="space-y-3 pt-2 text-xs text-slate-200">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Learns your proven style from past transcripts and notes</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Surfaces high-leverage opportunities before you ask</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Audits retention drop-offs before you record</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Feeds performance signals back into your strategy loop</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 7: Who It's For */}
+      <section className="mx-auto max-w-6xl px-6 py-20 border-t border-white/10">
+        <h2 className="text-center text-2xl font-bold text-white md:text-4xl">
+          Engineered for High-Velocity Creators
+        </h2>
+
+        <div className="mt-10 grid gap-6 md:grid-cols-3">
+          <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-6">
+            <h3 className="font-bold text-white text-base">The 100k+ Creator</h3>
+            <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+              Stop wasting 4 hours a day researching ideas and rewriting bland AI drafts. Keep your brand voice pure and scale multi-platform output effortlessly.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-6">
+            <h3 className="font-bold text-white text-base">The Technical Founder</h3>
+            <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+              Run models locally on Ollama at ₹0 cost with zero proprietary data sharing. Turn complex product updates into viral technical teardowns.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-6">
+            <h3 className="font-bold text-white text-base">The Serious Media Operator</h3>
+            <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+              An institutional intelligence layer that persists across team members, ghostwriters, and channel expansions without diluting quality.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 8: FAQ */}
+      <section id="faq" className="mx-auto max-w-4xl px-6 py-20 border-t border-white/10">
+        <h2 className="text-center text-2xl font-bold text-white md:text-4xl">
+          Frequently Asked Questions
+        </h2>
+
+        <div className="mt-10 space-y-3">
+          {faqs.map((faq, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl border border-white/10 bg-slate-900/60 transition overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                className="flex w-full items-center justify-between p-5 text-left text-sm font-semibold text-white"
+              >
+                <span>{faq.q}</span>
+                <ChevronDown
+                  className={`h-4 w-4 text-slate-400 transition-transform ${
+                    openFaq === idx ? "rotate-180 text-cyan-400" : ""
+                  }`}
+                />
+              </button>
+              {openFaq === idx && (
+                <div className="px-5 pb-5 text-xs leading-relaxed text-slate-300 border-t border-white/5 pt-3">
+                  {faq.a}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Bottom CTA */}
+      <section className="mx-auto max-w-6xl px-6 py-20">
+        <div className="rounded-3xl border border-white/15 bg-gradient-to-tr from-cyan-950/40 via-indigo-950/30 to-slate-900/80 p-8 text-center shadow-2xl backdrop-blur-xl md:p-14">
+          <h2 className="text-balance text-3xl font-extrabold text-white md:text-5xl">
+            Stop generating prompts. <br />
+            <span className="text-cyan-300">Start operating your content engine.</span>
+          </h2>
+          <p className="mx-auto mt-4 max-w-xl text-sm text-slate-300">
+            Join forward-thinking creators using CreatorOS to discover opportunities, write scripts in their voice, and compound content leverage.
+          </p>
+          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <Link
+              href="/auth/signup"
+              className="rounded-2xl bg-white px-8 py-4 text-sm font-bold text-slate-950 shadow transition hover:bg-slate-200"
+            >
+              Start Creating Free
+            </Link>
+            <Link
+              href="/dashboard/demo"
+              className="rounded-2xl border border-white/20 bg-white/5 px-8 py-4 text-sm font-semibold text-white transition hover:bg-white/10"
+            >
+              Explore 5-Minute VC Demo
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-white/10 py-8 text-center text-xs text-slate-500">
+        <div className="mx-auto max-w-6xl px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2 font-bold text-slate-400">
+            <span>CreatorOS &copy; {new Date().getFullYear()}</span>
+            <span>&middot;</span>
+            <span>AI-Native Creator Operating System</span>
+          </div>
+          <div className="flex items-center gap-4 text-slate-400">
+            <Link href="/dashboard/demo" className="hover:text-white">VC Demo Mode</Link>
+            <Link href="/auth/signup" className="hover:text-white">Free Sign Up</Link>
+            <Link href="/auth/login" className="hover:text-white">Sign In</Link>
+          </div>
         </div>
       </footer>
     </main>

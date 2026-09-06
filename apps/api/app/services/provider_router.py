@@ -257,6 +257,9 @@ class ProviderRouter:
 
         # Dev/Test Mock Fallback ONLY if AI_PROVIDER is explicitly 'mock'
         if not response:
+            if self.settings.environment == "production":
+                raise RuntimeError("Mock AI provider path is strictly prohibited in production.")
+
             if provider_name != "mock":
                 raise RuntimeError(
                     f"AI provider '{provider_name}' is not configured or failed to initialize. "
