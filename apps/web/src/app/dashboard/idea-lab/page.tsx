@@ -6,12 +6,16 @@ import { useEffect, useMemo, useState } from "react";
 
 import { IdeaCard } from "../../../components/ideas/idea-card";
 import { IdeaFilters } from "../../../components/ideas/idea-filters";
+import { CustomIdeaModal } from "../../../components/ideas/custom-idea-modal";
 import type { IdeaCategory, IdeaFormat, IdeaGoal, IdeaItem } from "../../../components/ideas/idea-types";
 import {
   ApiError,
   generateIdeas,
   getLatestDNA,
   getLatestIdeas,
+  saveIdea,
+  createCustomIdea,
+  regenerateSimilarIdea,
   type CreatorProfileOut,
   type IdeasGenerateResponse,
 } from "../../../lib/api";
@@ -71,6 +75,8 @@ function mapIdeaResponseToItem(response: IdeasGenerateResponse): CachedIdeas {
     category: normalizeCategory(idea.category),
     goal: normalizeGoal(idea.strategic_goal),
     strategicValue: idea.strategic_value_score,
+    isSaved: idea.is_saved,
+    scores: idea.scores,
   }));
 
   const bestNextMove = response.best_next_move
@@ -83,6 +89,8 @@ function mapIdeaResponseToItem(response: IdeasGenerateResponse): CachedIdeas {
         category: normalizeCategory(response.best_next_move.category),
         goal: normalizeGoal(response.best_next_move.strategic_goal),
         strategicValue: response.best_next_move.strategic_value_score,
+        isSaved: response.best_next_move.is_saved,
+        scores: response.best_next_move.scores,
       }
     : null;
 
@@ -106,8 +114,70 @@ export default function IdeaLabPage() {
   const [goalFilter, setGoalFilter] = useState<IdeaGoal | "All">("All");
   const [didRestoreIdeas, setDidRestoreIdeas] = useState(false);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
+  const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [isSubmittingCustom, setIsSubmittingCustom] = useState(false);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
+
+  const handleSaveIdea = async (id: string, isSaved: boolean) => {
+    if (!userId || !authToken) return;
+    await saveIdea(id, isSaved, { userId, authToken });
+    setIdeas((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, isSaved } : i)),
+    );
+  };
+
+  const handleRegenerateSimilar = async (id: string) => {
+    if (!userId || !authToken) return;
+    const res = await regenerateSimilarIdea(id, { userId, authToken });
+    const mapped: IdeaItem = {
+      id: res.id,
+      topicTitle: res.topic_title,
+      hookAngle: res.hook_angle,
+      whyFitsDna: res.why_fits_dna,
+      format: normalizeFormat(res.recommended_format),
+      category: normalizeCategory(res.category),
+      goal: normalizeGoal(res.strategic_goal),
+      strategicValue: res.strategic_value_score,
+      isSaved: res.is_saved,
+      scores: res.scores,
+    };
+    setIdeas((prev) => [mapped, ...prev]);
+  };
+
+  const handleCreateCustomIdea = async (data: {
+    topic: string;
+    goal: IdeaGoal;
+    format: IdeaFormat;
+  }) => {
+    if (!userId || !authToken) return;
+    setIsSubmittingCustom(true);
+    try {
+      const res = await createCustomIdea(
+        {
+          topic: data.topic,
+          goal: data.goal,
+          format: data.format.toLowerCase(),
+        },
+        { userId, authToken },
+      );
+      const mapped: IdeaItem = {
+        id: res.id,
+        topicTitle: res.topic_title,
+        hookAngle: res.hook_angle,
+        whyFitsDna: res.why_fits_dna,
+        format: normalizeFormat(res.recommended_format),
+        category: normalizeCategory(res.category),
+        goal: normalizeGoal(res.strategic_goal),
+        strategicValue: res.strategic_value_score,
+        isSaved: res.is_saved,
+        scores: res.scores,
+      };
+      setIdeas((prev) => [mapped, ...prev]);
+    } finally {
+      setIsSubmittingCustom(false);
+    }
+  };
 
   useEffect(() => {
     const hydrate = async () => {
@@ -221,17 +291,11 @@ export default function IdeaLabPage() {
   };
 
   useEffect(() => {
-    if (ready === false && dnaRestoreChecked) {
-      const timer = window.setTimeout(() => {
-        router.replace("/dashboard/creator-dna");
-      }, 900);
-      return () => window.clearTimeout(timer);
-    }
     if (ready && profile && userId && authToken && didRestoreIdeas && ideas.length === 0) {
       void runGeneration();
     }
-    return undefined;
-  }, [ready, router, profile, userId, authToken, contentStyle, didRestoreIdeas, ideas.length]);
+  }, [ready, profile, userId, authToken, didRestoreIdeas, ideas.length]);
+
 
   const filteredIdeas = useMemo(
     () =>
@@ -421,16 +485,37 @@ export default function IdeaLabPage() {
       />
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-white">Personalized Idea Feed</h2>
-          <p className="text-sm text-slate-400">{filteredIdeas.length} opportunities</p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Personalized Idea Feed</h2>
+            <p className="text-sm text-slate-400">{filteredIdeas.length} strategic opportunities</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCustomModalOpen(true)}
+            className="inline-flex items-center justify-center rounded-xl bg-cyan-400 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
+          >
+            + Add My Own Topic
+          </button>
         </div>
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           {filteredIdeas.map((idea) => (
-            <IdeaCard key={idea.id} idea={idea} />
+            <IdeaCard
+              key={idea.id}
+              idea={idea}
+              onSaveIdea={handleSaveIdea}
+              onRegenerateSimilar={handleRegenerateSimilar}
+            />
           ))}
         </div>
       </section>
+
+      <CustomIdeaModal
+        isOpen={isCustomModalOpen}
+        onClose={() => setIsCustomModalOpen(false)}
+        onSubmit={handleCreateCustomIdea}
+        isSubmitting={isSubmittingCustom}
+      />
     </div>
   );
 }

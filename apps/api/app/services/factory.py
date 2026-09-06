@@ -66,6 +66,7 @@ scripts_service = ScriptsService(
     voice_retrieval_service=voice_retrieval_service,
     audience_engine=audience_engine,
     performance_engine=performance_engine,
+    ai_service=ai_service,
     settings=settings,
 )
 dna_service = DnaService(

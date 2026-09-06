@@ -3,8 +3,11 @@ node_modules/
 __pycache__/
 *.pyc
 .env
+.env.local
+.env.*.local
 .venv/
 *.tsbuildinfo
 .runtime_*.json
+.pytest_cache/
 
 

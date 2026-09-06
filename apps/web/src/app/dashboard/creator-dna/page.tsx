@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { DnaConfidenceMeter } from "../../../components/dna/dna-confidence-meter";
 import { DnaListBlock } from "../../../components/dna/dna-list-block";
 import { DnaSectionCard } from "../../../components/dna/dna-section-card";
-import { ApiError, getLatestDNA, type CreatorProfileOut } from "../../../lib/api";
+import { BrandRulesEditor } from "../../../components/dna/brand-rules-editor";
+import { ApiError, getLatestDNA, updateCreatorDNA, type CreatorProfileOut } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
 import {
   getContinuityJson,
@@ -51,8 +52,25 @@ export default function CreatorDnaPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const [shouldRedirectToUpload, setShouldRedirectToUpload] = useState(false);
+  const [isSavingRules, setIsSavingRules] = useState(false);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
+
+  const handleSaveRules = async (data: {
+    brand_rules: string[];
+    avoid_words: string[];
+    preferred_words: string[];
+  }) => {
+    if (!userId || !authToken) return;
+    setIsSavingRules(true);
+    try {
+      const updated = await updateCreatorDNA(data, { userId, authToken });
+      setProfile(updated);
+      setContinuityJson(userId, DNA_PROFILE_KEY, updated);
+    } finally {
+      setIsSavingRules(false);
+    }
+  };
 
   useEffect(() => {
     if (isLoading) return;
@@ -116,14 +134,6 @@ export default function CreatorDnaPage() {
     void loadProfile();
   }, [authToken, hydratedUserId, isLoading, userId]);
 
-  useEffect(() => {
-    if (!userId) return undefined;
-    if (!shouldRedirectToUpload) return undefined;
-    const timer = window.setTimeout(() => {
-      router.replace("/dashboard/upload-scripts");
-    }, 1100);
-    return () => window.clearTimeout(timer);
-  }, [router, shouldRedirectToUpload, userId]);
 
   if (isLoading) {
     return (
@@ -253,6 +263,14 @@ export default function CreatorDnaPage() {
           <DnaSectionCard title="Creator Rules Summary" subtitle="Your scripts perform best when...">
             <DnaListBlock items={profile.creator_rules_summary} />
           </DnaSectionCard>
+
+          <BrandRulesEditor
+            initialBrandRules={profile.brand_rules ?? []}
+            initialAvoidWords={profile.avoid_words ?? []}
+            initialPreferredWords={profile.preferred_words ?? []}
+            onSave={handleSaveRules}
+            isSaving={isSavingRules}
+          />
         </div>
 
         <aside className="space-y-6">

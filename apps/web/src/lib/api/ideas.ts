@@ -1,5 +1,10 @@
 import { apiRequest, type ApiClientOptions } from "./client";
-import type { IdeasGenerateRequest, IdeasGenerateResponse } from "./types";
+import type {
+  CustomIdeaRequest,
+  IdeaOut,
+  IdeasGenerateRequest,
+  IdeasGenerateResponse,
+} from "./types";
 
 export async function generateIdeas(
   payload: IdeasGenerateRequest = { count: 12 },
@@ -17,6 +22,42 @@ export async function getLatestIdeas(options?: ApiClientOptions): Promise<IdeasG
   return apiRequest<IdeasGenerateResponse>({
     method: "GET",
     path: "/api/v1/ideas/latest",
+    options,
+  });
+}
+
+export async function saveIdea(
+  ideaId: string,
+  isSaved: boolean = true,
+  options?: ApiClientOptions,
+): Promise<IdeaOut> {
+  return apiRequest<IdeaOut>({
+    method: "PATCH",
+    path: `/api/v1/ideas/${ideaId}/save`,
+    body: { is_saved: isSaved },
+    options,
+  });
+}
+
+export async function createCustomIdea(
+  payload: CustomIdeaRequest,
+  options?: ApiClientOptions,
+): Promise<IdeaOut> {
+  return apiRequest<IdeaOut>({
+    method: "POST",
+    path: "/api/v1/ideas/custom",
+    body: payload,
+    options,
+  });
+}
+
+export async function regenerateSimilarIdea(
+  ideaId: string,
+  options?: ApiClientOptions,
+): Promise<IdeaOut> {
+  return apiRequest<IdeaOut>({
+    method: "POST",
+    path: `/api/v1/ideas/${ideaId}/regenerate-similar`,
     options,
   });
 }

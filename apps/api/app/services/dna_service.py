@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 
 from app.repos.creator_profiles_repo import CreatorProfilesRepository
 from app.repos.scripts_repo import ScriptsRepository
-from app.schemas.dna import CreatorProfileOut
+from app.schemas.dna import CreatorProfileOut, CreatorProfileUpdateRequest
 from app.schemas.scripts import UploadedScriptOut
 from app.services.ai_service import AIService
 
@@ -221,4 +221,33 @@ class DnaService:
 
     async def get_version(self, user_id: UUID, version: int) -> CreatorProfileOut | None:
         return await self.creator_profiles_repo.get_version(user_id=user_id, version=version)
+
+    async def update_profile(self, user_id: UUID, req: CreatorProfileUpdateRequest) -> CreatorProfileOut:
+        current = await self.get_latest(user_id=user_id)
+        if not current:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No Creator DNA found to update. Please analyze DNA first.",
+            )
+
+        if req.tone is not None:
+            current.tone = req.tone
+        if req.hook_style is not None:
+            current.hook_style = req.hook_style
+        if req.pacing is not None:
+            current.pacing = req.pacing
+        if req.cta_style is not None:
+            current.cta_style = req.cta_style
+        if req.content_pillars is not None:
+            current.content_pillars = req.content_pillars
+        if req.creator_rules_summary is not None:
+            current.creator_rules_summary = req.creator_rules_summary
+        if req.brand_rules is not None:
+            current.brand_rules = req.brand_rules
+        if req.avoid_words is not None:
+            current.avoid_words = req.avoid_words
+        if req.preferred_words is not None:
+            current.preferred_words = req.preferred_words
+
+        return await self.creator_profiles_repo.save_new_version(user_id=user_id, profile=current)
 

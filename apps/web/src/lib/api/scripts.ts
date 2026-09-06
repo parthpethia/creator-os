@@ -66,3 +66,63 @@ export async function publishScript(
     options,
   });
 }
+
+export async function rewriteSection(
+  payload: import("./types").SectionRewriteRequest,
+  options?: ApiClientOptions,
+): Promise<import("./types").SectionRewriteResponse> {
+  return apiRequest<import("./types").SectionRewriteResponse>({
+    method: "POST",
+    path: "/api/v1/scripts/section/rewrite",
+    body: payload,
+    options,
+  });
+}
+
+export async function auditScript(
+  scriptId: string,
+  options?: ApiClientOptions,
+): Promise<import("./types").ScriptAuditResponse> {
+  return apiRequest<import("./types").ScriptAuditResponse>({
+    method: "POST",
+    path: `/api/v1/scripts/${scriptId}/audit`,
+    options,
+  });
+}
+
+export async function getScriptById(
+  scriptId: string,
+  options?: ApiClientOptions,
+): Promise<import("./types").GeneratedScriptOut> {
+  return apiRequest<import("./types").GeneratedScriptOut>({
+    method: "GET",
+    path: `/api/v1/scripts/${scriptId}`,
+    options,
+  });
+}
+
+export async function updateScript(
+  scriptId: string,
+  payload: import("./types").ScriptUpdateRequest,
+  options?: ApiClientOptions,
+): Promise<import("./types").GeneratedScriptOut> {
+  return apiRequest<import("./types").GeneratedScriptOut>({
+    method: "PATCH",
+    path: `/api/v1/scripts/${scriptId}`,
+    body: payload,
+    options,
+  });
+}
+
+export async function listScripts(
+  status?: string,
+  options?: ApiClientOptions,
+): Promise<import("./types").GeneratedScriptOut[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiRequest<import("./types").GeneratedScriptOut[]>({
+    method: "GET",
+    path: `/api/v1/scripts${query}`,
+    options,
+  });
+}
+

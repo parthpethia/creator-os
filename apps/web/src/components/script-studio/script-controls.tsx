@@ -4,6 +4,8 @@ type ScriptControlsProps = {
   onRegenerate: () => void;
   onSaveDraft: () => void;
   onExport: () => void;
+  onTeleprompter?: () => void;
+  onAudit?: () => void;
   onPublish?: () => void;
   isPublished?: boolean;
 };
@@ -14,6 +16,8 @@ export function ScriptControls({
   onRegenerate,
   onSaveDraft,
   onExport,
+  onTeleprompter,
+  onAudit,
   onPublish,
   isPublished,
 }: ScriptControlsProps) {
@@ -49,8 +53,29 @@ export function ScriptControls({
           onClick={onExport}
           className="rounded-xl border border-white/20 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-100 hover:bg-white/10"
         >
-          Export
+          Export Options
         </button>
+
+        {onTeleprompter && (
+          <button
+            type="button"
+            onClick={onTeleprompter}
+            className="rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2.5 text-sm font-semibold text-cyan-300 hover:bg-cyan-400/20 transition"
+          >
+            Teleprompter
+          </button>
+        )}
+
+        {onAudit && (
+          <button
+            type="button"
+            onClick={onAudit}
+            className="rounded-xl border border-indigo-400/40 bg-indigo-400/10 px-4 py-2.5 text-sm font-semibold text-indigo-300 hover:bg-indigo-400/20 transition"
+          >
+            Audit Script (AI)
+          </button>
+        )}
+
         {onPublish && (
           <button
             type="button"

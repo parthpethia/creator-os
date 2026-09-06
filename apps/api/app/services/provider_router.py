@@ -88,76 +88,179 @@ class ProviderRouter:
         response: ProviderResponse | None = None
 
         # Route to live providers if configured
-        if provider_name != "mock":
-            if provider_name == "openai" or (not provider_name and self.settings.openai_api_key):
-                if self.settings.openai_api_key:
-                    try:
-                        from app.agents.models.providers import OpenAIProvider
-                        prov = OpenAIProvider(api_key=self.settings.openai_api_key)
-                        res = await prov.generate(
-                            model=target_model,
-                            prompt=prompt,
-                            system=system_prompt,
-                            temperature=temperature,
-                            max_tokens=max_tokens,
-                        )
-                        elapsed = (time.monotonic() - start_time) * 1000.0
-                        prompt_toks = int(len(prompt + system_prompt) / 4.0)
-                        comp_toks = int(len(res.text) / 4.0)
-                        cost = self._calculate_cost(target_model, prompt_toks, comp_toks)
+        if provider_name == "ollama":
+            try:
+                from app.agents.models.providers import OllamaProvider
 
-                        response = ProviderResponse(
-                            text=res.text,
-                            tokens_used=prompt_toks + comp_toks,
-                            prompt_tokens=prompt_toks,
-                            completion_tokens=comp_toks,
-                            model=target_model,
-                            provider="openai",
-                            latency_ms=round(elapsed, 2),
-                            cost_usd=cost,
-                            generation_source="live",
-                        )
-                    except Exception as exc:
-                        logger.warning("OpenAIProvider call failed: %s", exc)
+                ollama_model = model or self.settings.ollama_model or "llama3.2"
+                prov = OllamaProvider(base_url=self.settings.ollama_base_url)
+                res = await prov.generate(
+                    model=ollama_model,
+                    prompt=prompt,
+                    system=system_prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    json_mode=True if "json" in prompt.lower() or "json" in system_prompt.lower() else False,
+                )
+                elapsed = (time.monotonic() - start_time) * 1000.0
+                prompt_toks = int(len(prompt + system_prompt) / 4.0)
+                comp_toks = int(len(res.text) / 4.0)
 
-            elif provider_name == "anthropic" or (not provider_name and self.settings.anthropic_api_key):
-                if self.settings.anthropic_api_key:
-                    try:
-                        from app.agents.models.providers import AnthropicProvider
-                        prov = AnthropicProvider(api_key=self.settings.anthropic_api_key)
-                        res = await prov.generate(
-                            model=target_model,
-                            prompt=prompt,
-                            system=system_prompt,
-                            temperature=temperature,
-                            max_tokens=max_tokens,
-                        )
-                        elapsed = (time.monotonic() - start_time) * 1000.0
-                        prompt_toks = int(len(prompt + system_prompt) / 4.0)
-                        comp_toks = int(len(res.text) / 4.0)
-                        cost = self._calculate_cost(target_model, prompt_toks, comp_toks)
-
-                        response = ProviderResponse(
-                            text=res.text,
-                            tokens_used=prompt_toks + comp_toks,
-                            prompt_tokens=prompt_toks,
-                            completion_tokens=comp_toks,
-                            model=target_model,
-                            provider="anthropic",
-                            latency_ms=round(elapsed, 2),
-                            cost_usd=cost,
-                            generation_source="live",
-                        )
-                    except Exception as exc:
-                        logger.warning("AnthropicProvider call failed: %s", exc)
-
-        # Dev/Test Mock Fallback
-        if not response:
-            is_dev_env = self.settings.environment.lower() in ("development", "local", "test")
-            if not is_dev_env:
+                response = ProviderResponse(
+                    text=res.text,
+                    tokens_used=res.tokens_used or (prompt_toks + comp_toks),
+                    prompt_tokens=prompt_toks,
+                    completion_tokens=comp_toks,
+                    model=ollama_model,
+                    provider="ollama",
+                    latency_ms=round(elapsed, 2),
+                    cost_usd=0.0,  # ₹0 Local inference
+                    generation_source="local",
+                )
+            except Exception as exc:
+                logger.error("OllamaProvider call failed: %s", exc)
                 raise RuntimeError(
-                    f"Mock AI provider path is strictly prohibited in non-development environments ({self.settings.environment}). "
-                    f"Live provider execution failed or provider is misconfigured."
+                    f"Local AI provider (Ollama) is unavailable: {exc}. "
+                    f"Ensure Ollama is running ('ollama serve') and model '{self.settings.ollama_model}' is installed."
+                ) from exc
+
+        elif provider_name == "groq":
+            try:
+                from app.agents.models.providers import GroqProvider
+
+                groq_model = model or "llama-3.3-70b-versatile"
+                prov = GroqProvider(api_key=self.settings.groq_api_key)
+                res = await prov.generate(
+                    model=groq_model,
+                    prompt=prompt,
+                    system=system_prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+                elapsed = (time.monotonic() - start_time) * 1000.0
+                prompt_toks = int(len(prompt + system_prompt) / 4.0)
+                comp_toks = int(len(res.text) / 4.0)
+
+                response = ProviderResponse(
+                    text=res.text,
+                    tokens_used=res.tokens_used or (prompt_toks + comp_toks),
+                    prompt_tokens=prompt_toks,
+                    completion_tokens=comp_toks,
+                    model=groq_model,
+                    provider="groq",
+                    latency_ms=round(elapsed, 2),
+                    cost_usd=0.0,
+                    generation_source="live",
+                )
+            except Exception as exc:
+                logger.error("GroqProvider call failed: %s", exc)
+                raise RuntimeError(f"Groq API call failed: {exc}") from exc
+
+        elif provider_name == "google" or (not provider_name and self.settings.google_api_key):
+            if self.settings.google_api_key:
+                try:
+                    from app.agents.models.providers import GoogleProvider
+
+                    google_model = model or "gemini-1.5-flash"
+                    prov = GoogleProvider(api_key=self.settings.google_api_key)
+                    res = await prov.generate(
+                        model=google_model,
+                        prompt=prompt,
+                        system=system_prompt,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+                    elapsed = (time.monotonic() - start_time) * 1000.0
+                    prompt_toks = int(len(prompt + system_prompt) / 4.0)
+                    comp_toks = int(len(res.text) / 4.0)
+
+                    response = ProviderResponse(
+                        text=res.text,
+                        tokens_used=res.tokens_used or (prompt_toks + comp_toks),
+                        prompt_tokens=prompt_toks,
+                        completion_tokens=comp_toks,
+                        model=google_model,
+                        provider="google",
+                        latency_ms=round(elapsed, 2),
+                        cost_usd=self._calculate_cost(google_model, prompt_toks, comp_toks),
+                        generation_source="live",
+                    )
+                except Exception as exc:
+                    logger.error("GoogleProvider call failed: %s", exc)
+                    raise RuntimeError(f"Google Gemini API call failed: {exc}") from exc
+
+        elif provider_name == "openai" or (not provider_name and self.settings.openai_api_key):
+            if self.settings.openai_api_key:
+                try:
+                    from app.agents.models.providers import OpenAIProvider
+
+                    prov = OpenAIProvider(api_key=self.settings.openai_api_key)
+                    res = await prov.generate(
+                        model=target_model,
+                        prompt=prompt,
+                        system=system_prompt,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+                    elapsed = (time.monotonic() - start_time) * 1000.0
+                    prompt_toks = int(len(prompt + system_prompt) / 4.0)
+                    comp_toks = int(len(res.text) / 4.0)
+                    cost = self._calculate_cost(target_model, prompt_toks, comp_toks)
+
+                    response = ProviderResponse(
+                        text=res.text,
+                        tokens_used=prompt_toks + comp_toks,
+                        prompt_tokens=prompt_toks,
+                        completion_tokens=comp_toks,
+                        model=target_model,
+                        provider="openai",
+                        latency_ms=round(elapsed, 2),
+                        cost_usd=cost,
+                        generation_source="live",
+                    )
+                except Exception as exc:
+                    logger.error("OpenAIProvider call failed: %s", exc)
+                    raise RuntimeError(f"OpenAI API call failed: {exc}") from exc
+
+        elif provider_name == "anthropic" or (not provider_name and self.settings.anthropic_api_key):
+            if self.settings.anthropic_api_key:
+                try:
+                    from app.agents.models.providers import AnthropicProvider
+
+                    prov = AnthropicProvider(api_key=self.settings.anthropic_api_key)
+                    res = await prov.generate(
+                        model=target_model,
+                        prompt=prompt,
+                        system=system_prompt,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+                    elapsed = (time.monotonic() - start_time) * 1000.0
+                    prompt_toks = int(len(prompt + system_prompt) / 4.0)
+                    comp_toks = int(len(res.text) / 4.0)
+                    cost = self._calculate_cost(target_model, prompt_toks, comp_toks)
+
+                    response = ProviderResponse(
+                        text=res.text,
+                        tokens_used=prompt_toks + comp_toks,
+                        prompt_tokens=prompt_toks,
+                        completion_tokens=comp_toks,
+                        model=target_model,
+                        provider="anthropic",
+                        latency_ms=round(elapsed, 2),
+                        cost_usd=cost,
+                        generation_source="live",
+                    )
+                except Exception as exc:
+                    logger.error("AnthropicProvider call failed: %s", exc)
+                    raise RuntimeError(f"Anthropic API call failed: {exc}") from exc
+
+        # Dev/Test Mock Fallback ONLY if AI_PROVIDER is explicitly 'mock'
+        if not response:
+            if provider_name != "mock":
+                raise RuntimeError(
+                    f"AI provider '{provider_name}' is not configured or failed to initialize. "
+                    f"Configure OLLAMA_BASE_URL, an API key, or set AI_PROVIDER=mock for unit testing."
                 )
 
             elapsed = (time.monotonic() - start_time) * 1000.0

@@ -66,11 +66,17 @@ class Settings:
         )
 
         # Future-ready AI provider selection.
-        self.ai_provider = getenv("AI_PROVIDER", "mock")
+        self.ai_provider = getenv("AI_PROVIDER", "mock").lower()
         self.openai_api_key = getenv("OPENAI_API_KEY", "")
         self.anthropic_api_key = getenv("ANTHROPIC_API_KEY", "")
         self.hf_api_key = getenv("HF_API_KEY", "")
         self.google_api_key = getenv("GOOGLE_API_KEY", "")
+        self.groq_api_key = getenv("GROQ_API_KEY", "")
+
+        # Free-first Local AI (Ollama / Local OpenAI endpoint)
+        self.ollama_base_url = getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+        self.ollama_model = getenv("OLLAMA_MODEL", "llama3.2")
+        self.free_ai_daily_limit = int(getenv("FREE_AI_DAILY_LIMIT", "50"))
 
         # --- Voice retrieval (Sprint 4) ---
         self.voice_similarity_threshold = float(

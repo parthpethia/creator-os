@@ -17,6 +17,9 @@ import { OpportunityExpansionPanel } from "../../components/dashboard/opportunit
 import { PersonalizedTrendsCard } from "../../components/dashboard/personalized-trends-card";
 import { ExternalLearningDashboard } from "../../components/dashboard/external-learning-dashboard";
 
+import { useWorkspaceState } from "../../lib/hooks/useWorkspaceState";
+import type { WorkspaceStateOut } from "../../lib/api/types";
+
 const quickActions = [
   {
     title: "Upload Scripts",
@@ -40,7 +43,7 @@ const quickActions = [
   },
 ];
 
-function getProgressSteps(userId: string | null) {
+function getProgressSteps(userId: string | null, workspaceState: WorkspaceStateOut | null) {
   if (!userId) {
     return [
       { label: "Step 1: Upload Scripts", done: false },
@@ -49,11 +52,19 @@ function getProgressSteps(userId: string | null) {
       { label: "Step 4: Generate Better Content", done: false },
     ];
   }
-  const uploadState = getContinuityJson<{ confirmed_script_count?: unknown }>(userId, "upload-onboarding");
-  const hasUploads = uploadState ? (typeof uploadState.confirmed_script_count === "number" ? uploadState.confirmed_script_count > 0 : true) : false;
-  const dnaReady = getContinuityString(userId, "dna-ready") === "true";
-  const hasIdea = Boolean(getContinuityJson(userId, "selected-idea"));
-  const hasScript = Boolean(getContinuityJson(userId, "generated-script"));
+  const hasUploads = workspaceState
+    ? workspaceState.corpus_ready || workspaceState.onboarding_status !== "not_started"
+    : Boolean(getContinuityJson(userId, "upload-onboarding"));
+  const dnaReady = workspaceState
+    ? workspaceState.dna_status === "ready" || workspaceState.dna_version > 0
+    : getContinuityString(userId, "dna-ready") === "true";
+  const hasIdea = workspaceState
+    ? workspaceState.first_ideas_generated
+    : Boolean(getContinuityJson(userId, "selected-idea"));
+  const hasScript = workspaceState
+    ? workspaceState.first_script_created
+    : Boolean(getContinuityJson(userId, "generated-script"));
+
   return [
     { label: "Step 1: Upload Scripts", done: hasUploads },
     { label: "Step 2: Learn Your Voice", done: dnaReady },
@@ -62,8 +73,10 @@ function getProgressSteps(userId: string | null) {
   ];
 }
 
+
 export default function DashboardHomePage() {
   const { user, session } = useUserContext();
+  const { workspaceState, updateState: updateWorkspace } = useWorkspaceState();
   const { profile, isLoading: isProfileLoading } = useCreatorProfile();
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -97,7 +110,17 @@ export default function DashboardHomePage() {
         if (dna.profile) {
           setContinuityJson(userId, "dna-profile", dna.profile);
           setContinuityString(userId, "dna-ready", "true");
+          if (workspaceState?.dna_status !== "ready") {
+            void updateWorkspace({ dna_status: "ready" });
+          }
         }
+        if (ideas.ideas && ideas.ideas.length > 0 && !workspaceState?.first_ideas_generated) {
+          void updateWorkspace({ first_ideas_generated: true });
+        }
+        if (script.script && !workspaceState?.first_script_created) {
+          void updateWorkspace({ first_script_created: true });
+        }
+
         setBestNextMove(ideas.best_next_move ?? null);
         setLatestScriptObj(script.script ?? null);
         setVoiceProfile(voiceData.voice ?? null);
@@ -228,8 +251,8 @@ export default function DashboardHomePage() {
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 md:p-8">
         <h2 className="text-lg font-semibold text-white md:text-xl">Progress</h2>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
-          {getProgressSteps(user?.id ?? null).map((step) => {
-            const firstIncomplete = getProgressSteps(user?.id ?? null).find((s) => !s.done);
+          {getProgressSteps(user?.id ?? null, workspaceState).map((step) => {
+            const firstIncomplete = getProgressSteps(user?.id ?? null, workspaceState).find((s) => !s.done);
             const isCurrent = !step.done && step.label === firstIncomplete?.label;
             return (
               <div key={step.label} className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">

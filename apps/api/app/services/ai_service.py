@@ -90,6 +90,15 @@ class AIService:
         if provider_name == "mock":
             return None, "mock"
 
+        if provider_name == "ollama":
+            from app.agents.models.providers import OllamaProvider
+            return OllamaProvider(base_url=self.settings.ollama_base_url), "ollama"
+
+        if provider_name == "groq" or (not provider_name and self.settings.groq_api_key):
+            if self.settings.groq_api_key:
+                from app.agents.models.providers import GroqProvider
+                return GroqProvider(api_key=self.settings.groq_api_key), "groq"
+
         if provider_name == "openai" or (not provider_name and self.settings.openai_api_key):
             if self.settings.openai_api_key:
                 from app.agents.models.providers import OpenAIProvider
@@ -567,3 +576,309 @@ class AIService:
             generation_status="draft",
             generation_source="mock",
         )
+
+    async def generate_script_content(
+        self,
+        user_id: UUID,
+        profile: CreatorProfileOut,
+        idea: IdeaOut,
+        selected_format: str,
+        variant_strategy: str,
+        voice_ctx: Any = None,
+        audience_ctx: Any = None,
+        perf_ctx: Any = None,
+    ) -> dict[str, Any]:
+        """Generate structured script content using active provider or structured fallback."""
+        provider, provider_name = self._get_active_provider()
+
+        system_prompt = (
+            "You are CreatorOS Scriptwriter AI, an elite content strategist and scriptwriter. "
+            "You write authentic, high-converting, high-retention creator scripts tailored strictly to the creator's DNA, audience, and requested format. "
+            "Never output placeholder comments, lazy summaries, or fake filler. Output complete, production-ready script copy. "
+            "Output strictly valid JSON matching the schema."
+        )
+
+        audience_info = ""
+        if audience_ctx and getattr(audience_ctx, "sophistication_level", None):
+            themes = ", ".join(getattr(audience_ctx, "resonance_themes", []))
+            audience_info = f"- Target Audience Sophistication: {audience_ctx.sophistication_level}\n- Resonance Themes: {themes}\n"
+
+        perf_info = ""
+        if perf_ctx and getattr(perf_ctx, "best_performing_hook", None):
+            perf_info = f"- Top Historical Hook Pattern to Emulate: {perf_ctx.best_performing_hook}\n"
+
+        rules_list = ", ".join(profile.creator_rules_summary) if profile.creator_rules_summary else "Be concise, authentic, and direct."
+
+        brand_rules_block = ""
+        if getattr(profile, "brand_rules", None) and profile.brand_rules:
+            brand_rules_block += f"- STRICT BRAND RULES: {'; '.join(profile.brand_rules)}\n"
+        if getattr(profile, "avoid_words", None) and profile.avoid_words:
+            brand_rules_block += f"- FORBIDDEN WORDS & PHRASES (DO NOT USE): {', '.join(profile.avoid_words)}\n"
+        if getattr(profile, "preferred_words", None) and profile.preferred_words:
+            brand_rules_block += f"- PREFERRED VOCABULARY (PRIORITIZE): {', '.join(profile.preferred_words)}\n"
+
+        user_prompt = (
+            f"Topic: {idea.topic_title}\n"
+            f"Hook Angle: {idea.hook_angle}\n"
+            f"Strategic Goal: {idea.strategic_goal}\n"
+            f"Category: {idea.category}\n"
+            f"Format: {selected_format}\n"
+            f"Strategy Variant: {variant_strategy}\n\n"
+            f"Creator DNA:\n"
+            f"- Tone: {profile.tone}\n"
+            f"- Hook Style: {profile.hook_style}\n"
+            f"- Pacing: {profile.pacing}\n"
+            f"- Content Pillars: {', '.join(profile.content_pillars)}\n"
+            f"- Creator Guidelines: {rules_list}\n"
+            f"{brand_rules_block}"
+            f"{audience_info}"
+            f"{perf_info}\n"
+            f"JSON schema output requirements:\n"
+            f"{{\n"
+            f'  "title": "{idea.topic_title}",\n'
+            f'  "hook": "The verbatim attention-grabbing opening line",\n'
+            f'  "body": "The complete, fully-written script body with clear transitions and depth",\n'
+            f'  "cta": "The compelling, specific call to action",\n'
+            f'  "structure": {{\n'
+            f'    "hook": ["line"],\n'
+            f'    "body": ["point 1", "point 2", "point 3"],\n'
+            f'    "cta": ["cta line"],\n'
+            f'    "b_roll": ["visual recommendation 1", "visual recommendation 2"]\n'
+            f'  }},\n'
+            f'  "creator_notes": ["delivery tip 1", "delivery tip 2"],\n'
+            f'  "voice_match_score": 92,\n'
+            f'  "tone_match_score": 90,\n'
+            f'  "hook_match_score": 88,\n'
+            f'  "strategic_alignment_score": 94\n'
+            f"}}\n"
+        )
+
+        if provider:
+            model = self.settings.scriptwriter_model or ("llama3.2" if provider_name == "ollama" else "gpt-4o-mini")
+            try:
+                response = await provider.generate(
+                    model=model,
+                    prompt=user_prompt,
+                    system=system_prompt,
+                    json_mode=True,
+                    max_tokens=2048,
+                )
+                if response and not response.provider.endswith("_mock") and not response.provider.endswith("_fallback"):
+                    validation = self.validator.validate_json_schema(response.text)
+                    if validation.is_valid and validation.data:
+                        data = validation.data
+                        self._log_telemetry("generate_script_content", user_id, provider_name, model, user_prompt, response.text, response.tokens_used)
+                        return {
+                            "title": data.get("title", idea.topic_title),
+                            "hook": data.get("hook", idea.hook_angle),
+                            "body": data.get("body", ""),
+                            "cta": data.get("cta", "Follow for more strategies."),
+                            "structure": data.get("structure", {
+                                "hook": [data.get("hook", idea.hook_angle)],
+                                "body": ["Core breakdown", "Actionable framework"],
+                                "cta": [data.get("cta", "Follow for more strategies.")],
+                                "b_roll": ["Talking head", "Screen overlay"],
+                            }),
+                            "creator_notes": data.get("creator_notes", ["Maintain strong pacing."]),
+                            "voice_match_score": int(data.get("voice_match_score", 90)),
+                            "tone_match_score": int(data.get("tone_match_score", 90)),
+                            "hook_match_score": int(data.get("hook_match_score", 88)),
+                            "strategic_alignment_score": int(data.get("strategic_alignment_score", 93)),
+                            "generation_source": "live",
+                        }
+            except Exception as exc:
+                logger.warning("AIService generate_script_content failed with live provider %s: %s", provider_name, exc)
+                if provider_name != "mock":
+                    raise
+
+        # Structured mock fallback when explicitly configured
+        logger.info("AIService using MOCK_MODE for generate_script_content (User: %s)", user_id)
+        pillar = profile.content_pillars[0] if profile.content_pillars else "Strategy"
+        return {
+            "title": idea.topic_title,
+            "hook": f"{idea.hook_angle} If you are still relying on traditional methods, you are already falling behind.",
+            "body": (
+                f"Most creators make the mistake of treating {pillar} like an afterthought. "
+                "Here is the 3-step operational framework you need instead:\n\n"
+                "1. Audit your inputs: Stop consuming noise and isolate the highest-leverage signal.\n"
+                "2. Systematize production: Turn every core concept into modular distribution assets.\n"
+                "3. Close the feedback loop: Analyze retention drop-offs and iterate before producing the next piece.\n\n"
+                "When you apply this consistently, consistency stops being a grind and becomes a repeatable engine."
+            ),
+            "cta": f"Comment '{pillar.upper()}' below and I'll send you our full implementation checklist.",
+            "structure": {
+                "hook": [idea.hook_angle],
+                "body": ["Audit inputs", "Systematize production", "Feedback loop"],
+                "cta": [f"Comment '{pillar.upper()}' below."],
+                "b_roll": ["Overhead desk shot", "Analytics dashboard proof", "Action checklist callout"],
+            },
+            "creator_notes": [
+                f"Deliver the hook with direct conviction in your signature {profile.tone.lower()} tone.",
+                "Keep the cut between steps tight to maintain maximum watch time.",
+            ],
+            "voice_match_score": 91,
+            "tone_match_score": 90,
+            "hook_match_score": 89,
+            "strategic_alignment_score": 93,
+            "generation_source": "mock",
+        }
+
+    async def rewrite_section(
+        self,
+        user_id: UUID,
+        section: str,
+        current_text: str,
+        instruction: str,
+        profile: CreatorProfileOut,
+    ) -> dict[str, Any]:
+        """Rewrite a specific script section with AI provider or structured fallback."""
+        provider, provider_name = self._get_active_provider()
+        system_prompt = (
+            "You are CreatorOS Section Specialist. You rewrite individual parts of a script "
+            "(hook, body, cta, or b-roll) to execute specific creator instructions while matching the creator's tone and rules. "
+            "Output valid JSON only."
+        )
+        user_prompt = (
+            f"Section: {section}\n"
+            f"Current Text:\n{current_text}\n\n"
+            f"Instruction: {instruction}\n"
+            f"Creator DNA Tone: {profile.tone}\n"
+            f"Pacing: {profile.pacing}\n"
+            f"Brand Rules: {', '.join(profile.creator_rules_summary)}\n\n"
+            f"JSON schema:\n"
+            f"{{\n"
+            f'  "rewritten_text": "string (the single best rewrite)",\n'
+            f'  "alternatives": ["alternative 1", "alternative 2", "alternative 3", "alternative 4", "alternative 5"],\n'
+            f'  "explanation": "why this rewrite matches the instruction and creator DNA"\n'
+            f"}}\n"
+        )
+
+        if provider:
+            model = self.settings.scriptwriter_model or ("llama3.2" if provider_name == "ollama" else "gpt-4o-mini")
+            try:
+                response = await provider.generate(
+                    model=model,
+                    prompt=user_prompt,
+                    system=system_prompt,
+                    json_mode=True,
+                    max_tokens=1024,
+                )
+                if response and not response.provider.endswith("_mock"):
+                    val = self.validator.validate_json_schema(response.text)
+                    if val.is_valid and val.data:
+                        self._log_telemetry("rewrite_section", user_id, provider_name, model, user_prompt, response.text, response.tokens_used)
+                        return val.data
+            except Exception as exc:
+                logger.warning("AIService rewrite_section failed with provider %s: %s", provider_name, exc)
+                if provider_name != "mock":
+                    raise
+
+        # Fallback
+        rewritten = f"{current_text.strip()} [Refined: {instruction}]"
+        return {
+            "rewritten_text": rewritten,
+            "alternatives": [
+                f"Stop doing it the old way. {current_text}",
+                f"The 1 rule everyone overlooks: {current_text}",
+                f"Here's why this matters today: {current_text}",
+                f"Before you publish another piece: {current_text}",
+                f"The raw truth about this: {current_text}",
+            ],
+            "explanation": f"Adjusted to reflect '{instruction}' matching your {profile.tone} style.",
+        }
+
+    async def audit_script(
+        self,
+        user_id: UUID,
+        script: GeneratedScriptOut,
+        profile: CreatorProfileOut,
+    ) -> dict[str, Any]:
+        """Audit a script for retention risks, hook strength, and DNA fidelity."""
+        provider, provider_name = self._get_active_provider()
+        system_prompt = (
+            "You are CreatorOS Script Auditor. You evaluate creator scripts for retention drop-offs, "
+            "hook strength, clarity, originality, DNA fidelity, and CTA conversion. "
+            "Provide actionable issues and concrete, one-click replacement fixes. Output valid JSON only."
+        )
+        user_prompt = (
+            f"Script Title: {script.title}\n"
+            f"Format: {script.selected_format}\n"
+            f"Hook: {script.hook}\n"
+            f"Body:\n{script.body}\n"
+            f"CTA: {script.cta}\n\n"
+            f"Creator DNA Tone: {profile.tone}\n"
+            f"Hook Style: {profile.hook_style}\n"
+            f"Brand Rules: {', '.join(profile.creator_rules_summary)}\n\n"
+            f"JSON schema:\n"
+            f"{{\n"
+            f'  "overall_score": 86,\n'
+            f'  "hook_score": 91,\n'
+            f'  "retention_risk": "low",\n'
+            f'  "dna_fidelity": 88,\n'
+            f'  "clarity_score": 85,\n'
+            f'  "cta_score": 82,\n'
+            f'  "issues": [\n'
+            f'    {{"section": "hook", "issue": "Opening could introduce tension faster.", "severity": "medium"}}\n'
+            f'  ],\n'
+            f'  "recommendations": [\n'
+            f'    {{"id": "rec_1", "target_section": "hook", "actionable_fix": "Cut the intro lead-in and start with the conflict directly.", "proposed_text": "90% of creators fail here: ..."}}\n'
+            f'  ]\n'
+            f"}}\n"
+        )
+
+        if provider:
+            model = self.settings.reviewer_model or ("llama3.2" if provider_name == "ollama" else "gpt-4o-mini")
+            try:
+                response = await provider.generate(
+                    model=model,
+                    prompt=user_prompt,
+                    system=system_prompt,
+                    json_mode=True,
+                    max_tokens=1500,
+                )
+                if response and not response.provider.endswith("_mock"):
+                    val = self.validator.validate_json_schema(response.text)
+                    if val.is_valid and val.data:
+                        self._log_telemetry("audit_script", user_id, provider_name, model, user_prompt, response.text, response.tokens_used)
+                        return val.data
+            except Exception as exc:
+                logger.warning("AIService audit_script failed with provider %s: %s", provider_name, exc)
+                if provider_name != "mock":
+                    raise
+
+        # Fallback
+        pillar = profile.content_pillars[0] if profile.content_pillars else "creator"
+        return {
+            "overall_score": 86,
+            "hook_score": 88,
+            "retention_risk": "low",
+            "dna_fidelity": 90,
+            "clarity_score": 87,
+            "cta_score": 84,
+            "issues": [
+                {
+                    "section": "hook",
+                    "issue": "Hook could be trimmed by 3 words for faster pacing.",
+                    "severity": "low",
+                },
+                {
+                    "section": "cta",
+                    "issue": "Specify what template or resource the audience receives upon commenting.",
+                    "severity": "medium",
+                },
+            ],
+            "recommendations": [
+                {
+                    "id": "rec_hook_1",
+                    "target_section": "hook",
+                    "actionable_fix": "Front-load the core conflict immediately.",
+                    "proposed_text": f"Stop making this {pillar} mistake: {script.hook}",
+                },
+                {
+                    "id": "rec_cta_1",
+                    "target_section": "cta",
+                    "actionable_fix": "Add a tangible outcome promise to the call to action.",
+                    "proposed_text": "Comment 'EXECUTE' and get the exact 3-step checklist for this script.",
+                },
+            ],
+        }

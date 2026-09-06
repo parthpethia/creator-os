@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 
 import { useUserContext } from "../../lib/auth/user-context";
+import { useWorkspaceState } from "../../lib/hooks/useWorkspaceState";
 import { getContinuityJson, getContinuityString } from "../../lib/continuity/storage";
 import { dashboardNavItems } from "./dashboard-nav";
 
 export function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useUserContext();
+  const { workspaceState } = useWorkspaceState();
   const userId = user?.id ?? null;
 
   const isActive = (href: string) => pathname === href;
@@ -24,13 +26,22 @@ export function DashboardSidebar() {
       };
     }
 
-    const uploadState = getContinuityJson<{ confirmed_script_count?: unknown }>(userId, "upload-onboarding");
-    const confirmed = uploadState?.confirmed_script_count;
-    const hasUploads = typeof confirmed === "number" ? confirmed > 0 : Boolean(uploadState);
+    // Canonical server state priority, fallback to local continuity cache
+    const hasUploads = workspaceState
+      ? workspaceState.corpus_ready || workspaceState.onboarding_status !== "not_started"
+      : Boolean(getContinuityJson(userId, "upload-onboarding"));
 
-    const dnaReady = getContinuityString(userId, "dna-ready") === "true";
-    const hasIdea = Boolean(getContinuityJson(userId, "selected-idea"));
-    const hasScript = Boolean(getContinuityJson(userId, "generated-script"));
+    const dnaReady = workspaceState
+      ? workspaceState.dna_status === "ready" || workspaceState.dna_version > 0
+      : getContinuityString(userId, "dna-ready") === "true";
+
+    const hasIdea = workspaceState
+      ? workspaceState.first_ideas_generated
+      : Boolean(getContinuityJson(userId, "selected-idea"));
+
+    const hasScript = workspaceState
+      ? workspaceState.first_script_created
+      : Boolean(getContinuityJson(userId, "generated-script"));
 
     const readyCount = [hasUploads, dnaReady, hasIdea, hasScript].filter(Boolean).length;
 
@@ -49,7 +60,8 @@ export function DashboardSidebar() {
       total: 4,
       nextStep,
     };
-  }, [userId]);
+  }, [userId, workspaceState]);
+
 
   return (
     <aside className="w-full rounded-2xl border border-white/10 bg-white/[0.04] p-4 lg:w-72 lg:p-5">

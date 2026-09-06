@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -18,10 +19,18 @@ from app.schemas.scripts import (
     ScriptGenerateRequest,
     ScriptUploadItemIn,
     UploadedScriptOut,
+    ScriptUpdateRequest,
+    SectionRewriteRequest,
+    SectionRewriteResponse,
+    ScriptAuditResponse,
+    ScriptAuditIssue,
+    ScriptAuditRecommendation,
 )
 from app.schemas.voice import VoiceContext
 from app.schemas.performance import PerformanceContext
 from app.services.voice_retrieval_service import VoiceRetrievalService
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.services.audience_engine import AudienceEngine
@@ -38,6 +47,7 @@ class ScriptsService:
         voice_retrieval_service: VoiceRetrievalService | None = None,
         audience_engine: AudienceEngine | None = None,
         performance_engine: PerformanceEngine | None = None,
+        ai_service: Any | None = None,
         settings: Settings | None = None,
     ) -> None:
         self.scripts_repo = scripts_repo
@@ -47,6 +57,7 @@ class ScriptsService:
         self.voice_retrieval_service = voice_retrieval_service
         self.audience_engine = audience_engine
         self.performance_engine = performance_engine
+        self.ai_service = ai_service
         self.settings = settings
 
     MAX_SCRIPTS_PER_REQUEST = 50
@@ -356,29 +367,64 @@ class ScriptsService:
 
 
         selected = request.selected_format.strip().lower()
-        if selected == "short-form":
-            hook, body, cta, structure = self.generate_short_form_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
-        elif selected == "long-form":
-            hook, body, cta, structure = self.generate_long_form_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
-        elif selected == "carousel":
-            hook, body, cta, structure = self.generate_carousel_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
-        elif selected == "thread":
-            hook, body, cta, structure = self.generate_thread_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
-        else:
+        if selected not in {"short-form", "long-form", "carousel", "thread"}:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Unsupported format. Use short-form, long-form, carousel, or thread.",
             )
 
-        # Apply performance influence
-        hook, cta = self._apply_performance_influence(hook, cta, perf_ctx, idea)
+        variant_strategy = "Creator DNA (Authentic voice and pillar-led)"
+        if request.make_more_viral:
+            variant_strategy = "Viral Hook (High curiosity, pattern interrupt, fast pacing)"
+        elif request.make_more_authority_driven:
+            variant_strategy = "Contrarian / Authority (Diagnostic framework, counter-intuitive insight, high credibility)"
 
-        mode = self._style_modifiers(request)
-        creator_notes = self._build_creator_notes(profile=profile, idea=idea, mode=mode)
-        voice_match, tone_match, hook_match, strategic_alignment = self._build_scores(
-            profile=profile,
-            request=request,
-        )
+        ai_output = None
+        if self.ai_service and hasattr(self.ai_service, "generate_script_content"):
+            try:
+                ai_output = await self.ai_service.generate_script_content(
+                    user_id=user_id,
+                    profile=profile,
+                    idea=idea,
+                    selected_format=selected,
+                    variant_strategy=variant_strategy,
+                    voice_ctx=voice_ctx,
+                    audience_ctx=audience_ctx,
+                    perf_ctx=perf_ctx,
+                )
+            except Exception as exc:
+                logger.error("Error generating script with ai_service: %s", exc)
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"AI provider generation failed: {exc}",
+                ) from exc
+
+        if ai_output:
+            hook = ai_output["hook"]
+            body = ai_output["body"]
+            cta = ai_output["cta"]
+            structure = ai_output["structure"]
+            mode = self._style_modifiers(request)
+            creator_notes = ai_output.get("creator_notes", self._build_creator_notes(profile=profile, idea=idea, mode=mode))
+            voice_match = ai_output.get("voice_match_score", 90)
+            tone_match = ai_output.get("tone_match_score", 90)
+            hook_match = ai_output.get("hook_match_score", 88)
+            strategic_alignment = ai_output.get("strategic_alignment_score", 93)
+            gen_source = ai_output.get("generation_source", "live")
+        else:
+            if selected == "short-form":
+                hook, body, cta, structure = self.generate_short_form_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
+            elif selected == "long-form":
+                hook, body, cta, structure = self.generate_long_form_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
+            elif selected == "carousel":
+                hook, body, cta, structure = self.generate_carousel_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
+            else:
+                hook, body, cta, structure = self.generate_thread_script(profile=profile, idea=idea, request=request, voice_ctx=voice_ctx)
+            hook, cta = self._apply_performance_influence(hook, cta, perf_ctx, idea)
+            mode = self._style_modifiers(request)
+            creator_notes = self._build_creator_notes(profile=profile, idea=idea, mode=mode)
+            voice_match, tone_match, hook_match, strategic_alignment = self._build_scores(profile=profile, request=request)
+            gen_source = "mock"
 
         # --- Sprint 4: Populate voice intelligence metadata ---
         vc = voice_ctx or VoiceContext()
@@ -406,6 +452,7 @@ class ScriptsService:
                 "version": "creatoros-mvp-script-v1",
             },
             generation_status="draft",
+            generation_source=gen_source,
             # Sprint 4: Voice intelligence metadata
             voice_confidence_used=vc.voice_confidence_used,
             prior_script_count=vc.prior_script_count,
@@ -454,3 +501,146 @@ class ScriptsService:
 
     async def publish_script(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
         return await self.generated_scripts_repo.publish(user_id=user_id, script_id=script_id)
+
+    async def get_by_id(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
+        script = await self.generated_scripts_repo.get_by_id(script_id=script_id, user_id=user_id)
+        if not script:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Script {script_id} not found.",
+            )
+        return script
+
+    async def update_script(self, user_id: UUID, script_id: UUID, req: ScriptUpdateRequest) -> GeneratedScriptOut:
+        script = await self.get_by_id(user_id=user_id, script_id=script_id)
+        if req.title is not None:
+            script.title = req.title
+        if req.hook is not None:
+            script.hook = req.hook
+        if req.body is not None:
+            script.body = req.body
+        if req.cta is not None:
+            script.cta = req.cta
+        if req.structure_json is not None:
+            script.structure_json = req.structure_json
+
+        return await self.generated_scripts_repo.save_draft(user_id=user_id, script=script)
+
+    async def rewrite_section(self, user_id: UUID, req: SectionRewriteRequest) -> SectionRewriteResponse:
+        profile = await self.creator_profiles_repo.get_by_user(user_id=user_id)
+        if not profile:
+            profile = CreatorProfileOut(
+                user_id=user_id,
+                tone="Educational, Direct",
+                hook_style="Pattern interrupt",
+                hook_style_patterns=["Problem-first"],
+                pacing="Fast-paced",
+                cta_style="Tactical",
+                content_pillars=["Strategy"],
+                strategic_strengths=["Clarity"],
+                opportunity_gaps=[],
+                creator_rules_summary=["Be concise and authentic"],
+                confidence_score=85,
+            )
+
+        if not self.ai_service or not hasattr(self.ai_service, "rewrite_section"):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI service is not configured for section rewrites.",
+            )
+
+        try:
+            res = await self.ai_service.rewrite_section(
+                user_id=user_id,
+                section=req.section,
+                current_text=req.current_text,
+                instruction=req.instruction,
+                profile=profile,
+            )
+            return SectionRewriteResponse(
+                section=req.section,
+                rewritten_text=res.get("rewritten_text", req.current_text),
+                alternatives=res.get("alternatives", []),
+                explanation=res.get("explanation", ""),
+            )
+        except Exception as exc:
+            logger.error("Error in rewrite_section: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"AI provider rewrite failed: {exc}",
+            ) from exc
+
+    async def audit_script(self, user_id: UUID, script_id: UUID) -> ScriptAuditResponse:
+        script = await self.get_by_id(user_id=user_id, script_id=script_id)
+        profile = await self.creator_profiles_repo.get_by_user(user_id=user_id)
+        if not profile:
+            profile = CreatorProfileOut(
+                user_id=user_id,
+                tone="Educational, Direct",
+                hook_style="Pattern interrupt",
+                hook_style_patterns=["Problem-first"],
+                pacing="Fast-paced",
+                cta_style="Tactical",
+                content_pillars=["Strategy"],
+                strategic_strengths=["Clarity"],
+                opportunity_gaps=[],
+                creator_rules_summary=["Be concise and authentic"],
+                confidence_score=85,
+            )
+
+        if not self.ai_service or not hasattr(self.ai_service, "audit_script"):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI service is not configured for script auditing.",
+            )
+
+        try:
+            res = await self.ai_service.audit_script(
+                user_id=user_id,
+                script=script,
+                profile=profile,
+            )
+            issues = [
+                ScriptAuditIssue(
+                    section=item.get("section", "hook"),
+                    issue=item.get("issue", "Issue identified"),
+                    severity=item.get("severity", "medium"),
+                )
+                for item in res.get("issues", [])
+            ]
+            recommendations = [
+                ScriptAuditRecommendation(
+                    id=item.get("id", f"rec_{i}"),
+                    target_section=item.get("target_section", "hook"),
+                    actionable_fix=item.get("actionable_fix", "Improve clarity"),
+                    proposed_text=item.get("proposed_text", ""),
+                )
+                for i, item in enumerate(res.get("recommendations", []))
+            ]
+            return ScriptAuditResponse(
+                overall_score=int(res.get("overall_score", 85)),
+                hook_score=int(res.get("hook_score", 88)),
+                retention_risk=str(res.get("retention_risk", "low")),
+                dna_fidelity=int(res.get("dna_fidelity", 90)),
+                clarity_score=int(res.get("clarity_score", 85)),
+                cta_score=int(res.get("cta_score", 82)),
+                issues=issues,
+                recommendations=recommendations,
+            )
+        except Exception as exc:
+            logger.error("Error in audit_script: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"AI provider script audit failed: {exc}",
+            ) from exc
+
+    async def list_by_user(self, user_id: UUID, status: str | None = None) -> list[GeneratedScriptOut]:
+        scripts = await self.generated_scripts_repo.list_latest_by_user(user_id=user_id, limit=50)
+        if status:
+            norm = status.lower()
+            if norm == "published":
+                return [s for s in scripts if s.is_published]
+            elif norm == "drafts":
+                return [s for s in scripts if not s.is_published]
+        return scripts
+

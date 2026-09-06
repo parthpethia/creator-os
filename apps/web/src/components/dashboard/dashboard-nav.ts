@@ -26,6 +26,11 @@ export const dashboardNavItems: DashboardNavItem[] = [
     description: "Generate scripts in your creator voice.",
   },
   {
+    label: "Content Library",
+    href: "/dashboard/library",
+    description: "Browse drafts, ready-to-record scripts, and saved ideas.",
+  },
+  {
     label: "Agent Control Center",
     href: "/dashboard/agents",
     description: "Orchestrate autonomous AI workflows and monitor agents.",

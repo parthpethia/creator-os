@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.dependencies import get_current_user_id
 from app.repos.supabase_client import RepositoryError
 from app.schemas.dna import (
+    CreatorProfileOut,
+    CreatorProfileUpdateRequest,
     CreatorProfileVersionOut,
     DnaAnalyzeRequest,
     DnaAnalyzeResponse,
@@ -39,6 +41,15 @@ async def latest_dna(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Creator profile continuity is temporarily unavailable",
         ) from exc
+
+
+@router.patch("", response_model=CreatorProfileOut)
+async def update_dna(
+    payload: CreatorProfileUpdateRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> CreatorProfileOut:
+    """Update Creator DNA parameters, custom brand rules, avoid words, and preferred vocabulary."""
+    return await dna_service.update_profile(user_id=user_id, req=payload)
 
 
 @router.get("/versions", response_model=DnaVersionsResponse)

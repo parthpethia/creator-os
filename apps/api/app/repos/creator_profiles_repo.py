@@ -19,6 +19,9 @@ class CreatorProfilesRepository:
                 "strategic_strengths": profile.strategic_strengths,
                 "opportunity_gaps": profile.opportunity_gaps,
                 "creator_rules_summary": profile.creator_rules_summary,
+                "brand_rules": getattr(profile, "brand_rules", []),
+                "avoid_words": getattr(profile, "avoid_words", []),
+                "preferred_words": getattr(profile, "preferred_words", []),
             }
         )
 
@@ -46,6 +49,9 @@ class CreatorProfilesRepository:
             strategic_strengths=extra.get("strategic_strengths") or [],
             opportunity_gaps=extra.get("opportunity_gaps") or [],
             creator_rules_summary=extra.get("creator_rules_summary") or [],
+            brand_rules=extra.get("brand_rules") or [],
+            avoid_words=extra.get("avoid_words") or [],
+            preferred_words=extra.get("preferred_words") or [],
             confidence_score=row.get("dna_confidence_score") or 0,
             profile_version=row.get("profile_version") or 1,
             created_at=row["created_at"],

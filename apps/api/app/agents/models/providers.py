@@ -306,3 +306,141 @@ class GoogleProvider(ModelProvider):
             )
             mock.provider = "google_fallback"
             return mock
+
+
+class OllamaProvider(ModelProvider):
+    """Local inference provider via Ollama (₹0 cost)."""
+
+    name = "ollama"
+
+    def __init__(self, base_url: str = "http://localhost:11434") -> None:
+        self._base_url = base_url.rstrip("/")
+
+    async def check_health(self, model: str = "llama3.2") -> dict[str, Any]:
+        """Check if local Ollama daemon is responsive and model is available."""
+        import time
+        import httpx
+
+        start = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(f"{self._base_url}/api/tags")
+                elapsed = (time.monotonic() - start) * 1000.0
+                if resp.status_code == 200:
+                    models = [m.get("name", "") for m in resp.json().get("models", [])]
+                    model_found = any(model in m for m in models)
+                    return {
+                        "available": True,
+                        "latency_ms": round(elapsed, 1),
+                        "model": model,
+                        "model_installed": model_found,
+                        "installed_models": models,
+                    }
+                return {"available": False, "error": f"Ollama HTTP {resp.status_code}"}
+        except Exception as exc:
+            return {"available": False, "error": str(exc)}
+
+    async def generate(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        max_tokens: int = 1024,
+        temperature: float = 0.7,
+        system: str | None = None,
+        json_mode: bool = False,
+    ) -> ProviderResponse:
+        import httpx
+
+        url = f"{self._base_url}/v1/chat/completions"
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(url, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+                text = data["choices"][0]["message"]["content"]
+                tokens_used = data.get("usage", {}).get("total_tokens", 0)
+                return ProviderResponse(
+                    text=text,
+                    tokens_used=tokens_used,
+                    model=model,
+                    provider=self.name,
+                    metadata={"local": True, "base_url": self._base_url},
+                )
+        except Exception as exc:
+            logger.error("Ollama generation failed at %s with model %s: %s", url, model, exc)
+            raise RuntimeError(
+                f"Local AI provider (Ollama) is unavailable: {exc}. "
+                f"Ensure Ollama is running ('ollama serve') and model '{model}' is pulled ('ollama pull {model}')."
+            ) from exc
+
+
+class GroqProvider(ModelProvider):
+    """Free/low-cost hosted provider via Groq."""
+
+    name = "groq"
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = api_key
+
+    async def generate(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        max_tokens: int = 1024,
+        temperature: float = 0.7,
+        system: str | None = None,
+        json_mode: bool = False,
+    ) -> ProviderResponse:
+        if not self._api_key:
+            raise ValueError("GROQ_API_KEY is required for GroqProvider.")
+
+        import httpx
+
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"]
+            tokens_used = data.get("usage", {}).get("total_tokens", 0)
+            return ProviderResponse(
+                text=text,
+                tokens_used=tokens_used,
+                model=model,
+                provider=self.name,
+                metadata={"id": data.get("id")},
+            )

@@ -109,3 +109,49 @@ class ScriptPublishRequest(BaseModel):
     idempotency_key: str | None = None
 
 
+class SectionRewriteRequest(BaseModel):
+    section: str = Field(description="hook|body|cta|b_roll")
+    current_text: str
+    instruction: str
+    idea_id: UUID | None = None
+
+
+class SectionRewriteResponse(BaseModel):
+    section: str
+    rewritten_text: str
+    alternatives: list[str] = Field(default_factory=list)
+    explanation: str = ""
+
+
+class ScriptAuditIssue(BaseModel):
+    section: str
+    issue: str
+    severity: str = "medium"  # low|medium|high
+
+
+class ScriptAuditRecommendation(BaseModel):
+    id: str
+    target_section: str
+    actionable_fix: str
+    proposed_text: str
+
+
+class ScriptAuditResponse(BaseModel):
+    overall_score: int
+    hook_score: int
+    retention_risk: str  # low|medium|high
+    dna_fidelity: int
+    clarity_score: int
+    cta_score: int
+    issues: list[ScriptAuditIssue] = Field(default_factory=list)
+    recommendations: list[ScriptAuditRecommendation] = Field(default_factory=list)
+
+
+class ScriptUpdateRequest(BaseModel):
+    title: str | None = None
+    hook: str | None = None
+    body: str | None = None
+    cta: str | None = None
+    structure_json: dict[str, list[str]] | None = None
+
+

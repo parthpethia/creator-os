@@ -53,7 +53,23 @@ export type CreatorProfileOut = EntityBase & {
   strategic_strengths: string[];
   opportunity_gaps: string[];
   creator_rules_summary: string[];
+  brand_rules?: string[];
+  avoid_words?: string[];
+  preferred_words?: string[];
   confidence_score: number;
+  profile_version?: number;
+};
+
+export type CreatorProfileUpdateRequest = {
+  tone?: string;
+  hook_style?: string;
+  pacing?: string;
+  cta_style?: string;
+  content_pillars?: string[];
+  creator_rules_summary?: string[];
+  brand_rules?: string[];
+  avoid_words?: string[];
+  preferred_words?: string[];
 };
 
 export type DnaAnalyzeResponse = {
@@ -73,6 +89,15 @@ export type IdeasGenerateRequest = {
   content_style?: string | null;
 };
 
+export type IdeaScoreBreakdown = {
+  creator_fit: number;
+  audience_fit: number;
+  trend_momentum: number;
+  originality: number;
+  execution_difficulty: number;
+  overall_opportunity: number;
+};
+
 export type IdeaOut = EntityBase & {
   user_id: UUID;
   topic_title: string;
@@ -83,6 +108,15 @@ export type IdeaOut = EntityBase & {
   category: string;
   strategic_goal: string;
   strategic_value_score: number;
+  is_saved?: boolean;
+  scores?: IdeaScoreBreakdown;
+};
+
+export type CustomIdeaRequest = {
+  topic: string;
+  goal?: string | null;
+  platform?: string | null;
+  format?: string | null;
 };
 
 export type IdeasGenerateResponse = {
@@ -467,5 +501,68 @@ export type OpportunityExpansionGenerateResponse = {
   warnings: string[];
   errors: string[];
 };
+
+export type WorkspaceStateOut = {
+  user_id: UUID;
+  onboarding_status: "not_started" | "profile_created" | "content_uploaded" | "dna_generated" | "completed";
+  profile_complete: boolean;
+  platform_connected: boolean;
+  corpus_ready: boolean;
+  dna_status: "pending" | "ready" | "failed";
+  dna_version: number;
+  first_ideas_generated: boolean;
+  first_script_created: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type WorkspaceStateUpdateIn = Partial<Omit<WorkspaceStateOut, "user_id" | "created_at" | "updated_at">>;
+
+export type SectionRewriteRequest = {
+  section: "hook" | "body" | "cta" | "b_roll";
+  current_text: string;
+  instruction: string;
+  idea_id?: UUID;
+};
+
+export type SectionRewriteResponse = {
+  section: string;
+  rewritten_text: string;
+  alternatives: string[];
+  explanation: string;
+};
+
+export type ScriptAuditIssue = {
+  section: string;
+  issue: string;
+  severity: "low" | "medium" | "high";
+};
+
+export type ScriptAuditRecommendation = {
+  id: string;
+  target_section: string;
+  actionable_fix: string;
+  proposed_text: string;
+};
+
+export type ScriptAuditResponse = {
+  overall_score: number;
+  hook_score: number;
+  retention_risk: "low" | "medium" | "high";
+  dna_fidelity: number;
+  clarity_score: number;
+  cta_score: number;
+  issues: ScriptAuditIssue[];
+  recommendations: ScriptAuditRecommendation[];
+};
+
+export type ScriptUpdateRequest = {
+  title?: string;
+  hook?: string;
+  body?: string;
+  cta?: string;
+  structure_json?: Record<string, string[]>;
+};
+
 
 

@@ -6,14 +6,17 @@ import { useEffect, useMemo, useState } from "react";
 import { ManualScriptInput } from "../../../components/upload/manual-script-input";
 import { UploadDropzone } from "../../../components/upload/upload-dropzone";
 import { UploadQueue } from "../../../components/upload/upload-queue";
+import { YouTubeUrlInput } from "../../../components/upload/youtube-url-input";
 import type { ContentStyle, UploadItem } from "../../../components/upload/upload-types";
-import { ApiError, analyzeCreatorDNA, uploadScripts } from "../../../lib/api";
+import { ApiError, analyzeCreatorDNA, uploadScripts, ingestFile, ingestYouTube } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
+import { useWorkspaceState } from "../../../lib/hooks/useWorkspaceState";
 import {
   getContinuityJson,
   setContinuityJson,
   setContinuityString,
 } from "../../../lib/continuity/storage";
+
 
 const UI_STATE_KEY = "upload-ui-state";
 const UPLOAD_STATE_KEY = "upload-onboarding";
@@ -35,17 +38,20 @@ function getConfidenceLabel(scriptCount: number) {
 export default function UploadScriptsPage() {
   const router = useRouter();
   const { user, session, isLoading } = useUserContext();
+  const { workspaceState, updateState: updateWorkspace } = useWorkspaceState();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [confirmedScriptCount, setConfirmedScriptCount] = useState(0);
   const [contentStyle, setContentStyle] = useState<ContentStyle>("mixed");
   const [isUploading, setIsUploading] = useState(false);
   const [isAnalyzingDna, setIsAnalyzingDna] = useState(false);
+  const [isIngestingYouTube, setIsIngestingYouTube] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [dnaErrorMessage, setDnaErrorMessage] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
+
 
   useEffect(() => {
     if (isLoading) return;
@@ -192,73 +198,149 @@ export default function UploadScriptsPage() {
   };
 
   const handleFileSelect = async (files: FileList) => {
-    if (!userId) return;
+    if (!userId || !authToken) return;
 
     const selectedFiles = Array.from(files);
     const createdAt = Date.now();
 
-    const nextItems: UploadItem[] = selectedFiles.map((file) => {
+    for (const file of selectedFiles) {
       const kind = classifyFile(file);
-      return {
-        id: `${file.name}-${createdAt}-${Math.random().toString(36).slice(2, 8)}`,
-        name: file.name,
-        status:
-          kind === "txt" ? "preparing" : kind === "pdf" || kind === "docx" ? "blocked" : "unsupported",
-        source: "file",
-        fileType: file.type || file.name.split(".").pop() || null,
-        rawText: null,
-      };
-    });
+      const itemId = `${file.name}-${createdAt}-${Math.random().toString(36).slice(2, 8)}`;
 
-    addQueuedItems(nextItems);
+      if (kind === "unsupported") {
+        setItems((current) => [
+          ...current,
+          {
+            id: itemId,
+            name: file.name,
+            status: "unsupported",
+            source: "file",
+            fileType: file.type || null,
+            rawText: null,
+          },
+        ]);
+        setErrorMessage("Unsupported file type. Please upload .txt, .pdf, or .docx files.");
+        continue;
+      }
 
-    if (nextItems.some((item) => item.status === "blocked")) {
-      setErrorMessage(".pdf and .docx ingestion is coming soon for beta. For now, please upload .txt or paste scripts.");
-    } else if (nextItems.some((item) => item.status === "unsupported")) {
-      setErrorMessage("Unsupported file type. Beta supports .txt uploads and manual paste.");
-    }
+      // Add item in uploading status
+      setItems((current) => [
+        ...current,
+        {
+          id: itemId,
+          name: file.name,
+          status: "uploading",
+          source: "file",
+          fileType: kind,
+          rawText: null,
+        },
+      ]);
 
-    const txtPairs = selectedFiles
-      .map((file, idx) => ({ file, item: nextItems[idx] }))
-      .filter(({ file }) => classifyFile(file) === "txt");
-
-    if (txtPairs.length === 0) return;
-
-    const itemsToUpload: UploadItem[] = [];
-    for (const { file, item } of txtPairs) {
       try {
-        const rawText = await file.text();
-        const trimmed = rawText.trim();
-        if (!trimmed) {
+        if (kind === "pdf" || kind === "docx") {
+          const res = await ingestFile(file, { authToken, userId });
           setItems((current) =>
             current.map((entry) =>
-              entry.id === item.id ? { ...entry, status: "queued" as const } : entry,
+              entry.id === itemId
+                ? {
+                    ...entry,
+                    status: "ready" as const,
+                    rawText: res.source.raw_content,
+                  }
+                : entry,
             ),
           );
-          setErrorMessage("One of your .txt files was empty. Please upload a script with text content.");
-          continue;
+          setConfirmedScriptCount((prev) => prev + 1);
+          if (workspaceState?.onboarding_status === "not_started") {
+            void updateWorkspace({ corpus_ready: true, onboarding_status: "content_uploaded" });
+          }
+        } else {
+          // TXT file: extract text and upload
+          const rawText = await file.text();
+          const trimmed = rawText.trim();
+          if (!trimmed) {
+            setItems((current) =>
+              current.map((entry) =>
+                entry.id === itemId ? { ...entry, status: "queued" as const } : entry,
+              ),
+            );
+            setErrorMessage(`File ${file.name} is empty.`);
+            continue;
+          }
+          await uploadQueueItems([
+            {
+              id: itemId,
+              name: file.name,
+              status: "uploading",
+              source: "file",
+              fileType: "txt",
+              rawText: trimmed,
+            },
+          ]);
+          if (workspaceState?.onboarding_status === "not_started") {
+            void updateWorkspace({ corpus_ready: true, onboarding_status: "content_uploaded" });
+          }
         }
-
-        const readyItem: UploadItem = { ...item, status: "uploading", rawText: trimmed };
-        itemsToUpload.push(readyItem);
-
+      } catch (err) {
         setItems((current) =>
           current.map((entry) =>
-            entry.id === item.id ? { ...entry, status: "uploading" as const, rawText: trimmed } : entry,
+            entry.id === itemId ? { ...entry, status: "queued" as const } : entry,
           ),
         );
-      } catch {
-        setItems((current) =>
-          current.map((entry) =>
-            entry.id === item.id ? { ...entry, status: "queued" as const } : entry,
-          ),
+        setErrorMessage(
+          err instanceof Error ? err.message : `Failed to process ${file.name}. Please retry.`,
         );
-        setErrorMessage("Could not read a .txt file in your browser. Please retry or paste the script manually.");
       }
     }
-
-    await uploadQueueItems(itemsToUpload);
   };
+
+  const handleIngestYouTube = async (url: string) => {
+    if (!userId || !authToken) return;
+    setIsIngestingYouTube(true);
+    setErrorMessage(null);
+    const itemId = `youtube-${Date.now()}`;
+
+    setItems((current) => [
+      ...current,
+      {
+        id: itemId,
+        name: "YouTube Video Transcript",
+        status: "uploading",
+        source: "paste",
+        rawText: null,
+      },
+    ]);
+
+    try {
+      const res = await ingestYouTube(url, undefined, { authToken, userId });
+      setItems((current) =>
+        current.map((entry) =>
+          entry.id === itemId
+            ? {
+                ...entry,
+                name: res.source.title,
+                status: "ready" as const,
+                rawText: res.source.raw_content,
+              }
+            : entry,
+        ),
+      );
+      setConfirmedScriptCount((prev) => prev + 1);
+      if (workspaceState?.onboarding_status === "not_started") {
+        void updateWorkspace({ corpus_ready: true, onboarding_status: "content_uploaded" });
+      }
+    } catch (err) {
+      setItems((current) =>
+        current.map((entry) =>
+          entry.id === itemId ? { ...entry, status: "queued" as const } : entry,
+        ),
+      );
+      throw err;
+    } finally {
+      setIsIngestingYouTube(false);
+    }
+  };
+
 
   const handlePasteScript = async (scriptText: string) => {
     if (!userId) return;
@@ -341,15 +423,14 @@ export default function UploadScriptsPage() {
         <div className="mt-4 rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3">
           <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Processing Trust Layer</p>
           <p className="mt-1 text-sm text-slate-200">
-            For beta, CreatorOS reads .txt scripts in your browser and securely sends the text to the backend for confirmation.
+            CreatorOS extracts and normalizes content from TXT, PDF, DOCX files, YouTube video transcripts, and direct pastes with server-side validation and deduplication.
           </p>
-          <p className="mt-2 text-xs text-slate-400">.pdf and .docx ingestion is coming soon. Use .txt or paste for now.</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
             <span>Uploading: {uploadingCount}</span>
             {preparingCount ? <span>Preparing: {preparingCount}</span> : null}
             <span>Confirmed: {readyCount}</span>
             {failedCount ? <span>Needs retry: {failedCount}</span> : null}
-            {blockedCount ? <span>Coming soon: {blockedCount}</span> : null}
+            {blockedCount ? <span>Blocked: {blockedCount}</span> : null}
             {unsupportedCount ? <span>Unsupported: {unsupportedCount}</span> : null}
             {lastSyncedAt ? <span>Last sync: {lastSyncedAt}</span> : null}
           </div>
@@ -359,6 +440,7 @@ export default function UploadScriptsPage() {
       <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-6">
           <UploadDropzone onFilesSelected={handleFileSelect} />
+          <YouTubeUrlInput onIngest={handleIngestYouTube} isLoading={isIngestingYouTube} />
           <ManualScriptInput onAddScript={handlePasteScript} />
           {errorMessage ? (
             <section className="rounded-xl border border-rose-300/30 bg-rose-400/10 p-4">

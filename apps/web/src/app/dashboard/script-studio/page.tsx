@@ -8,6 +8,10 @@ import { CreatorNotesPanel } from "../../../components/script-studio/creator-not
 import { FormatSelector } from "../../../components/script-studio/format-selector";
 import { ScriptControls } from "../../../components/script-studio/script-controls";
 import { ScriptGenerationPanel } from "../../../components/script-studio/script-generation-panel";
+import { SectionAiModal } from "../../../components/script-studio/section-ai-modal";
+import { ScriptReviewerPanel } from "../../../components/script-studio/script-reviewer-panel";
+import { TeleprompterModal } from "../../../components/script-studio/teleprompter-modal";
+import { ExportModal } from "../../../components/script-studio/export-modal";
 import type { ScriptIdeaContext, ScriptSections } from "../../../components/script-studio/script-studio-types";
 import { SelectedIdeaContext } from "../../../components/script-studio/selected-idea-context";
 import { VoiceMatchIndicators } from "../../../components/script-studio/voice-match-indicators";
@@ -20,8 +24,12 @@ import {
   getLatestScript,
   saveDraftScript,
   publishScript,
+  rewriteSection,
+  auditScript,
+  updateScript,
   type GeneratedScriptOut,
   type ScriptFormat,
+  type ScriptAuditResponse,
 } from "../../../lib/api";
 import { generateComparisons } from "../../../lib/api/comparisons";
 import type { ComparisonOut, ComparisonVariantOut } from "../../../lib/api/types";
@@ -69,6 +77,26 @@ export default function ScriptStudioPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
+
+  // Editable rich script state
+  const [editableTitle, setEditableTitle] = useState("");
+  const [editableHook, setEditableHook] = useState("");
+  const [editableBody, setEditableBody] = useState("");
+  const [editableCta, setEditableCta] = useState("");
+  const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "unsaved">("saved");
+
+  // Section AI rewrite modal
+  const [aiModalSection, setAiModalSection] = useState<"hook" | "body" | "cta" | null>(null);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+
+  // Audit Script reviewer state
+  const [auditResult, setAuditResult] = useState<ScriptAuditResponse | null>(null);
+  const [isAuditing, setIsAuditing] = useState(false);
+
+  // Teleprompter and Export modals
+  const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
 
@@ -104,6 +132,10 @@ export default function ScriptStudioPage() {
       const cachedGenerated = getContinuityJson<GeneratedScriptOut>(userId, GENERATED_SCRIPT_KEY);
       if (cachedGenerated?.id) {
         setGeneratedScript(cachedGenerated);
+        setEditableTitle(cachedGenerated.title || "");
+        setEditableHook(cachedGenerated.hook || "");
+        setEditableBody(cachedGenerated.body || "");
+        setEditableCta(cachedGenerated.cta || "");
         setSelectedFormat(formatFromApi(cachedGenerated.selected_format));
         return;
       }
@@ -113,6 +145,10 @@ export default function ScriptStudioPage() {
         const latest = await getLatestScript({ userId, authToken });
         if (!latest.script) return;
         setGeneratedScript(latest.script);
+        setEditableTitle(latest.script.title || "");
+        setEditableHook(latest.script.hook || "");
+        setEditableBody(latest.script.body || "");
+        setEditableCta(latest.script.cta || "");
         setSelectedFormat(formatFromApi(latest.script.selected_format));
         setContinuityJson(userId, GENERATED_SCRIPT_KEY, latest.script);
 
@@ -134,15 +170,7 @@ export default function ScriptStudioPage() {
     void hydrate();
   }, [authToken, hydratedUserId, isLoading, userId]);
 
-  useEffect(() => {
-    if (!idea && !generatedScript) {
-      const timer = window.setTimeout(() => {
-        router.replace("/dashboard/idea-lab");
-      }, 1000);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [generatedScript, idea, router, comparison]);
+  // Clean state preservation without abrupt timeout redirects
 
   const toApiFormat = (format: IdeaFormat): ScriptFormat => {
     if (format === "Short-form") return "short-form";
@@ -231,46 +259,138 @@ export default function ScriptStudioPage() {
     }
   };
 
+  const triggerAutosave = (updates: { title?: string; hook?: string; body?: string; cta?: string }) => {
+    if (!generatedScript?.id || !userId || !authToken) return;
+    setSaveStatus("unsaved");
+
+    const timer = setTimeout(async () => {
+      setSaveStatus("saving");
+      try {
+        const updated = await updateScript(
+          generatedScript.id,
+          {
+            title: updates.title ?? editableTitle,
+            hook: updates.hook ?? editableHook,
+            body: updates.body ?? editableBody,
+            cta: updates.cta ?? editableCta,
+          },
+          { userId, authToken },
+        );
+        setGeneratedScript(updated);
+        setContinuityJson(userId, GENERATED_SCRIPT_KEY, updated);
+        setSaveStatus("saved");
+      } catch (err) {
+        console.error("Autosave error:", err);
+        setSaveStatus("unsaved");
+      }
+    }, 1200);
+
+    return () => clearTimeout(timer);
+  };
+
+  const handleTitleChange = (val: string) => {
+    setEditableTitle(val);
+    triggerAutosave({ title: val });
+  };
+  const handleHookChange = (val: string) => {
+    setEditableHook(val);
+    triggerAutosave({ hook: val });
+  };
+  const handleBodyChange = (val: string) => {
+    setEditableBody(val);
+    triggerAutosave({ body: val });
+  };
+  const handleCtaChange = (val: string) => {
+    setEditableCta(val);
+    triggerAutosave({ cta: val });
+  };
+
+  const handleOpenAiModal = (section: "hook" | "body" | "cta") => {
+    setAiModalSection(section);
+    setIsAiModalOpen(true);
+  };
+
+  const handleRewriteCall = async (instruction: string) => {
+    if (!aiModalSection || !userId || !authToken) {
+      throw new Error("Missing context for rewrite");
+    }
+    const currentText =
+      aiModalSection === "hook"
+        ? editableHook
+        : aiModalSection === "body"
+        ? editableBody
+        : editableCta;
+
+    return await rewriteSection(
+      {
+        section: aiModalSection,
+        current_text: currentText,
+        instruction,
+      },
+      { userId, authToken },
+    );
+  };
+
+  const handleApplyRewrite = (newText: string) => {
+    if (aiModalSection === "hook") {
+      handleHookChange(newText);
+    } else if (aiModalSection === "body") {
+      handleBodyChange(newText);
+    } else if (aiModalSection === "cta") {
+      handleCtaChange(newText);
+    }
+  };
+
+  const handleRunAudit = async () => {
+    if (!generatedScript?.id || !userId || !authToken) return;
+    setIsAuditing(true);
+    try {
+      const res = await auditScript(generatedScript.id, { userId, authToken });
+      setAuditResult(res);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "Audit failed");
+    } finally {
+      setIsAuditing(false);
+    }
+  };
+
+  const handleApplyAuditFix = (section: string, fixText: string) => {
+    const sec = section.toLowerCase();
+    if (sec.includes("hook")) {
+      handleHookChange(fixText);
+    } else if (sec.includes("body") || sec.includes("retention") || sec.includes("pacing")) {
+      handleBodyChange(fixText);
+    } else if (sec.includes("cta")) {
+      handleCtaChange(fixText);
+    }
+  };
+
   const handleSaveDraft = async () => {
     if (!generatedScript || !userId || !authToken) return;
+    setSaveStatus("saving");
     try {
-      const response = await saveDraftScript(
-        { script: generatedScript },
+      const response = await updateScript(
+        generatedScript.id,
+        {
+          title: editableTitle,
+          hook: editableHook,
+          body: editableBody,
+          cta: editableCta,
+        },
         { userId, authToken },
       );
-      setGeneratedScript(response.script);
-      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response.script);
-      setStatusMessage("Draft saved across sessions.");
+      setGeneratedScript(response);
+      setContinuityJson(userId, GENERATED_SCRIPT_KEY, response);
+      setSaveStatus("saved");
+      setStatusMessage("Draft saved to cloud.");
     } catch (error) {
+      setSaveStatus("unsaved");
       setStatusMessage(error instanceof ApiError ? error.message : "Draft save failed. Try again.");
     }
   };
 
-  useEffect(() => {
-    if (!generatedScript || !userId || !authToken) return;
-    const autosaveTimer = window.setTimeout(() => {
-      void saveDraftScript({ script: generatedScript }, { userId, authToken }).catch(() => {
-        // Lightweight autosave: silent failure to avoid UX noise.
-      });
-    }, 1200);
-    return () => window.clearTimeout(autosaveTimer);
-  }, [authToken, generatedScript, userId]);
-
-  const handleExport = async () => {
-    if (!generatedScript) return;
-    const exportPayload = {
-      title: generatedScript.title,
-      hook: generatedScript.hook,
-      body: generatedScript.body,
-      cta: generatedScript.cta,
-      structure: generatedScript.structure_json,
-    };
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(exportPayload, null, 2));
-      setStatusMessage("Export payload copied to clipboard.");
-    } catch {
-      setStatusMessage("Export ready in local draft history.");
-    }
+  const handleExport = () => {
+    setIsExportModalOpen(true);
   };
 
   const handlePublish = async () => {
@@ -325,7 +445,33 @@ export default function ScriptStudioPage() {
     );
   }
 
+  if (!effectiveIdea && !generatedScript) {
+    return (
+      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
+        <h1 className="text-2xl font-semibold text-white md:text-3xl">No script or idea selected</h1>
+        <p className="mt-3 max-w-2xl text-sm text-slate-300 md:text-base">
+          Select an idea from Idea Lab or browse your Content Library to open a draft in Script Studio.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href="/dashboard/idea-lab"
+            className="inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
+          >
+            Explore Ideas in Idea Lab
+          </Link>
+          <Link
+            href="/dashboard/library"
+            className="inline-flex rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
+          >
+            View Content Library
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   return (
+
     <div className="space-y-6">
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
         <p className="text-xs uppercase tracking-[0.16em] text-slate-400">AI Writing Studio</p>
@@ -367,6 +513,11 @@ export default function ScriptStudioPage() {
               onVariantSelected={(variant) => {
                 if (variant.script) {
                   setGeneratedScript(variant.script);
+                  setEditableTitle(variant.script.title || "");
+                  setEditableHook(variant.script.hook || "");
+                  setEditableBody(variant.script.body || "");
+                  setEditableCta(variant.script.cta || "");
+                  setSaveStatus("saved");
                   setContinuityJson(userId!, GENERATED_SCRIPT_KEY, variant.script);
                   setStatusMessage(`Selected ${variant.generation_mode} variant!`);
                   setComparison(null); // Clear comparison to show studio
@@ -381,7 +532,21 @@ export default function ScriptStudioPage() {
           ) : null}
 
           {generatedScript && (
-            <ScriptGenerationPanel format={selectedFormat} sections={scriptSections} />
+            <ScriptGenerationPanel
+              format={selectedFormat}
+              title={editableTitle}
+              hook={editableHook}
+              body={editableBody}
+              cta={editableCta}
+              bRoll={generatedScript.structure_json?.b_roll}
+              sections={scriptSections}
+              onChangeTitle={handleTitleChange}
+              onChangeHook={handleHookChange}
+              onChangeBody={handleBodyChange}
+              onChangeCta={handleCtaChange}
+              onOpenAiModal={handleOpenAiModal}
+              saveStatus={saveStatus}
+            />
           )}
           {generatedScript ? (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6">
@@ -410,9 +575,17 @@ export default function ScriptStudioPage() {
             onGenerate={() => void runGeneration()}
             onRegenerate={() => void runGeneration()}
             onSaveDraft={() => void handleSaveDraft()}
-            onExport={() => void handleExport()}
+            onExport={handleExport}
+            onTeleprompter={() => setIsTeleprompterOpen(true)}
+            onAudit={() => void handleRunAudit()}
             onPublish={generatedScript ? () => void handlePublish() : undefined}
             isPublished={generatedScript?.is_published ?? false}
+          />
+          <ScriptReviewerPanel
+            auditResult={auditResult}
+            isAuditing={isAuditing}
+            onAudit={handleRunAudit}
+            onApplyFix={handleApplyAuditFix}
           />
           <CreatorNotesPanel note={generatedScript?.creator_notes.join(" ") ?? "Generate a script to receive personalized creator notes."} />
           {generatedScript ? (
@@ -436,6 +609,51 @@ export default function ScriptStudioPage() {
           ) : null}
         </aside>
       </div>
+
+      {/* Section AI assistant modal */}
+      {aiModalSection && (
+        <SectionAiModal
+          isOpen={isAiModalOpen}
+          onClose={() => setIsAiModalOpen(false)}
+          sectionName={aiModalSection}
+          currentText={
+            aiModalSection === "hook"
+              ? editableHook
+              : aiModalSection === "body"
+              ? editableBody
+              : editableCta
+          }
+          onApply={handleApplyRewrite}
+          onRewrite={handleRewriteCall}
+        />
+      )}
+
+      {/* Teleprompter Fullscreen View */}
+      <TeleprompterModal
+        isOpen={isTeleprompterOpen}
+        onClose={() => setIsTeleprompterOpen(false)}
+        title={editableTitle || generatedScript?.title || "Script Draft"}
+        hook={editableHook || generatedScript?.hook || ""}
+        body={editableBody || generatedScript?.body || ""}
+        cta={editableCta || generatedScript?.cta || ""}
+      />
+
+      {/* Export Options Modal */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        script={
+          generatedScript
+            ? {
+                ...generatedScript,
+                title: editableTitle || generatedScript.title,
+                hook: editableHook || generatedScript.hook,
+                body: editableBody || generatedScript.body,
+                cta: editableCta || generatedScript.cta,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

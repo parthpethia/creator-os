@@ -1,5 +1,11 @@
 import { apiRequest, type ApiClientOptions } from "./client";
-import type { DnaAnalyzeRequest, DnaAnalyzeResponse, DnaLatestResponse } from "./types";
+import type {
+  CreatorProfileOut,
+  CreatorProfileUpdateRequest,
+  DnaAnalyzeRequest,
+  DnaAnalyzeResponse,
+  DnaLatestResponse,
+} from "./types";
 
 export async function analyzeCreatorDNA(
   payload: DnaAnalyzeRequest = { refresh: true },
@@ -17,6 +23,18 @@ export async function getLatestDNA(options?: ApiClientOptions): Promise<DnaLates
   return apiRequest<DnaLatestResponse>({
     method: "GET",
     path: "/api/v1/dna/latest",
+    options,
+  });
+}
+
+export async function updateCreatorDNA(
+  payload: CreatorProfileUpdateRequest,
+  options?: ApiClientOptions,
+): Promise<CreatorProfileOut> {
+  return apiRequest<CreatorProfileOut>({
+    method: "PATCH",
+    path: "/api/v1/dna",
+    body: payload,
     options,
   });
 }

@@ -15,6 +15,11 @@ from app.schemas.scripts import (
     ScriptUploadRequest,
     ScriptUploadResponse,
     ScriptPublishRequest,
+    GeneratedScriptOut,
+    SectionRewriteRequest,
+    SectionRewriteResponse,
+    ScriptAuditResponse,
+    ScriptUpdateRequest,
 )
 from app.services.factory import scripts_service, usage_logs_repo
 
@@ -184,4 +189,47 @@ async def get_publication_receipt(
             detail=f"Publication receipt {receipt_id} not found.",
         )
     return receipt
+
+
+@router.post("/section/rewrite", response_model=SectionRewriteResponse)
+async def rewrite_section(
+    payload: SectionRewriteRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> SectionRewriteResponse:
+    return await scripts_service.rewrite_section(user_id=user_id, req=payload)
+
+
+@router.post("/{script_id}/audit", response_model=ScriptAuditResponse)
+async def audit_script(
+    script_id: UUID,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> ScriptAuditResponse:
+    return await scripts_service.audit_script(user_id=user_id, script_id=script_id)
+
+
+@router.get("/{script_id}", response_model=GeneratedScriptOut)
+async def get_script(
+    script_id: UUID,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> GeneratedScriptOut:
+    return await scripts_service.get_by_id(user_id=user_id, script_id=script_id)
+
+
+@router.patch("/{script_id}", response_model=GeneratedScriptOut)
+async def update_script(
+    script_id: UUID,
+    payload: ScriptUpdateRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> GeneratedScriptOut:
+    return await scripts_service.update_script(user_id=user_id, script_id=script_id, req=payload)
+
+
+@router.get("", response_model=list[GeneratedScriptOut])
+async def list_scripts(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+    status: str | None = None,
+) -> list[GeneratedScriptOut]:
+    """List all generated and draft scripts for authenticated user."""
+    return await scripts_service.list_by_user(user_id=user_id, status=status)
+
 

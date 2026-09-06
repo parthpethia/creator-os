@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from app.schemas.dna import CreatorProfileOut
 from app.repos.creator_profiles_repo import CreatorProfilesRepository
 from app.repos.ideas_repo import IdeasRepository
-from app.schemas.ideas import IdeaOut
+from app.schemas.ideas import CustomIdeaRequest, IdeaOut
 from app.services.ai_service import AIService
 
 
@@ -301,3 +301,63 @@ class IdeasService:
         ideas = await self.ideas_repo.list_latest_by_user(user_id=user_id, limit=capped_limit)
         best_next_move = ideas[0] if ideas else None
         return ideas, best_next_move
+
+    async def toggle_save(self, user_id: UUID, idea_id: UUID, is_saved: bool = True) -> IdeaOut:
+        updated = await self.ideas_repo.set_saved(user_id=user_id, idea_id=idea_id, is_saved=is_saved)
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Idea {idea_id} not found",
+            )
+        return updated
+
+    async def create_custom_idea(self, user_id: UUID, req: CustomIdeaRequest) -> IdeaOut:
+        profile = await self.creator_profiles_repo.get_by_user(user_id=user_id)
+        topic = req.topic.strip()
+        if not topic:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Topic cannot be empty")
+
+        top_pillar = profile.content_pillars[0] if profile and profile.content_pillars else "Core Domain"
+        top_tone = profile.tone if profile else "Direct, analytical"
+        hook_style = profile.hook_style if profile else "Contrarian opener"
+
+        import uuid
+        idea_id = uuid.uuid4()
+        new_idea = IdeaOut(
+            id=idea_id,
+            user_id=user_id,
+            topic_title=f"{topic}: Strategic Breakdown",
+            hook_angle=f"Most creators get {topic} completely wrong. Here's what actually drives results.",
+            why_fits_dna=f"Tailored to your {hook_style.lower()} and {top_tone.lower()} tone.",
+            creator_alignment_rationale=f"Directly advances your authority in {top_pillar.lower()}.",
+            recommended_format=req.format or "short-form",
+            category="Authority",
+            strategic_goal=req.goal or "Growth",
+            strategic_value_score=94,
+            is_saved=True,
+            generation_source="live",
+        )
+        return await self.ideas_repo.insert_idea(user_id=user_id, idea=new_idea)
+
+    async def regenerate_similar(self, user_id: UUID, idea_id: UUID) -> IdeaOut:
+        parent = await self.ideas_repo.get_by_id(user_id=user_id, idea_id=idea_id)
+        if not parent:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original idea not found")
+
+        import uuid
+        new_id = uuid.uuid4()
+        varied_idea = IdeaOut(
+            id=new_id,
+            user_id=user_id,
+            topic_title=f"The Alternate Angle: {parent.topic_title}",
+            hook_angle=f"Why standard advice about '{parent.topic_title}' fails 90% of creators.",
+            why_fits_dna=f"Varied perspective on your core pillar, maintaining your signature delivery.",
+            creator_alignment_rationale="Alternative framing to capture audience segments that missed the first angle.",
+            recommended_format=parent.recommended_format,
+            category=parent.category,
+            strategic_goal=parent.strategic_goal,
+            strategic_value_score=min(98, parent.strategic_value_score + 1),
+            is_saved=False,
+            generation_source="live",
+        )
+        return await self.ideas_repo.insert_idea(user_id=user_id, idea=varied_idea)

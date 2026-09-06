@@ -20,9 +20,24 @@ class CreatorProfileOut(EntityBase):
     strategic_strengths: list[str]
     opportunity_gaps: list[str]
     creator_rules_summary: list[str]
+    brand_rules: list[str] = []
+    avoid_words: list[str] = []
+    preferred_words: list[str] = []
     confidence_score: int
     profile_version: int = 1
     generation_source: str = "live"
+
+
+class CreatorProfileUpdateRequest(BaseModel):
+    tone: str | None = None
+    hook_style: str | None = None
+    pacing: str | None = None
+    cta_style: str | None = None
+    content_pillars: list[str] | None = None
+    creator_rules_summary: list[str] | None = None
+    brand_rules: list[str] | None = None
+    avoid_words: list[str] | None = None
+    preferred_words: list[str] | None = None
 
 
 class DnaAnalyzeResponse(BaseModel):
