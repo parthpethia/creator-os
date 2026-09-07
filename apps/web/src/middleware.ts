@@ -2,14 +2,22 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { createMiddlewareSupabaseClient } from "./lib/supabase/middleware";
 
-const PUBLIC_ROUTES = ["/", "/auth/login", "/auth/signup", "/auth/forgot-password", "/auth/reset-password", "/auth/callback"];
+const PUBLIC_ROUTES = [
+  "/",
+  "/auth/login",
+  "/auth/signup",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+  "/auth/callback",
+  "/dashboard/demo",
+];
 
 function isPublicRoute(pathname: string): boolean {
   return PUBLIC_ROUTES.includes(pathname);
 }
 
 function isDashboardRoute(pathname: string): boolean {
-  return pathname.startsWith("/dashboard");
+  return pathname.startsWith("/dashboard") && pathname !== "/dashboard/demo";
 }
 
 function isAuthRoute(pathname: string): boolean {

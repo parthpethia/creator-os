@@ -57,7 +57,7 @@ export async function executeGoal(
 ): Promise<ExecuteGoalResponse> {
   return apiRequest<ExecuteGoalResponse>({
     method: "POST",
-    path: "/agents/execute",
+    path: "/api/v1/agents/execute",
     body: request,
   });
 }
@@ -67,7 +67,7 @@ export async function listWorkflows(
 ): Promise<{ workflows: WorkflowStatus[]; total: number }> {
   return apiRequest<{ workflows: WorkflowStatus[]; total: number }>({
     method: "GET",
-    path: `/agents/workflows?limit=${limit}`,
+    path: `/api/v1/agents/workflows?limit=${limit}`,
   });
 }
 
@@ -76,7 +76,7 @@ export async function getWorkflowStatus(
 ): Promise<WorkflowStatus> {
   return apiRequest<WorkflowStatus>({
     method: "GET",
-    path: `/agents/status/${id}`,
+    path: `/api/v1/agents/status/${id}`,
   });
 }
 
@@ -85,7 +85,7 @@ export async function getWorkflowDetail(
 ): Promise<WorkflowDetail> {
   return apiRequest<WorkflowDetail>({
     method: "GET",
-    path: `/agents/workflows/${id}`,
+    path: `/api/v1/agents/workflows/${id}`,
   });
 }
 
@@ -94,7 +94,7 @@ export async function retryWorkflow(
 ): Promise<{ success: boolean; message: string }> {
   return apiRequest<{ success: boolean; message: string }>({
     method: "POST",
-    path: `/agents/retry/${id}`,
+    path: `/api/v1/agents/retry/${id}`,
   });
 }
 
@@ -103,7 +103,7 @@ export async function cancelWorkflow(
 ): Promise<{ success: boolean; message: string }> {
   return apiRequest<{ success: boolean; message: string }>({
     method: "POST",
-    path: `/agents/cancel/${id}`,
+    path: `/api/v1/agents/cancel/${id}`,
   });
 }
 
@@ -112,7 +112,7 @@ export async function getWorkflowTraces(
 ): Promise<TraceResponse> {
   return apiRequest<TraceResponse>({
     method: "GET",
-    path: `/agents/traces/${id}`,
+    path: `/api/v1/agents/traces/${id}`,
   });
 }
 
@@ -276,7 +276,7 @@ export async function submitAutonomous(
 ): Promise<AutonomousSubmitResponse> {
   return apiRequest<AutonomousSubmitResponse>({
     method: "POST",
-    path: "/agents/autonomous/submit",
+    path: "/api/v1/agents/autonomous/submit",
     body: request,
   });
 }
@@ -286,7 +286,7 @@ export async function getAutonomousStatus(
 ): Promise<AutonomousRunSnapshot> {
   return apiRequest<AutonomousRunSnapshot>({
     method: "GET",
-    path: `/agents/autonomous/status/${id}`,
+    path: `/api/v1/agents/autonomous/status/${id}`,
   });
 }
 
@@ -295,7 +295,7 @@ export async function listAutonomousWorkflows(
 ): Promise<{ workflows: AutonomousRunSnapshot[] }> {
   return apiRequest<{ workflows: AutonomousRunSnapshot[] }>({
     method: "GET",
-    path: `/agents/autonomous/workflows?limit=${limit}`,
+    path: `/api/v1/agents/autonomous/workflows?limit=${limit}`,
   });
 }
 
@@ -305,7 +305,7 @@ export async function getAutonomousEvents(
 ): Promise<{ events: AutonomousEvent[] }> {
   return apiRequest<{ events: AutonomousEvent[] }>({
     method: "GET",
-    path: `/agents/autonomous/${id}/events?limit=${limit}`,
+    path: `/api/v1/agents/autonomous/${id}/events?limit=${limit}`,
   });
 }
 
@@ -315,7 +315,7 @@ export async function getAutonomousMessages(
 ): Promise<{ messages: AutonomousMessage[] }> {
   return apiRequest<{ messages: AutonomousMessage[] }>({
     method: "GET",
-    path: `/agents/autonomous/${id}/messages?limit=${limit}`,
+    path: `/api/v1/agents/autonomous/${id}/messages?limit=${limit}`,
   });
 }
 
@@ -325,7 +325,7 @@ export async function approveAutonomousWorkflow(
 ): Promise<{ success: boolean; decision: string }> {
   return apiRequest<{ success: boolean; decision: string }>({
     method: "POST",
-    path: `/agents/approve/${id}`,
+    path: `/api/v1/agents/approve/${id}`,
     body: feedback ? { feedback } : undefined,
   });
 }
@@ -336,7 +336,7 @@ export async function rejectAutonomousWorkflow(
 ): Promise<{ success: boolean; decision: string }> {
   return apiRequest<{ success: boolean; decision: string }>({
     method: "POST",
-    path: `/agents/reject/${id}`,
+    path: `/api/v1/agents/reject/${id}`,
     body: feedback ? { feedback } : undefined,
   });
 }
@@ -346,14 +346,14 @@ export async function cancelAutonomousWorkflow(
 ): Promise<{ success: boolean }> {
   return apiRequest<{ success: boolean }>({
     method: "POST",
-    path: `/agents/autonomous/cancel/${id}`,
+    path: `/api/v1/agents/autonomous/cancel/${id}`,
   });
 }
 
 export async function listWorkflowTemplates(): Promise<{ templates: WorkflowTemplateDTO[] }> {
   return apiRequest<{ templates: WorkflowTemplateDTO[] }>({
     method: "GET",
-    path: "/agents/templates",
+    path: "/api/v1/agents/templates",
   });
 }
 
@@ -364,7 +364,7 @@ export async function listAgentTools(): Promise<{
   return apiRequest<{
     tools: ToolDescriptor[];
     metrics: Record<string, Record<string, number>>;
-  }>({ method: "GET", path: "/agents/tools" });
+  }>({ method: "GET", path: "/api/v1/agents/tools" });
 }
 
 export async function listAgentToolAuditLogs(
@@ -372,7 +372,7 @@ export async function listAgentToolAuditLogs(
 ): Promise<{ logs: ToolAuditLogDTO[] }> {
   return apiRequest<{ logs: ToolAuditLogDTO[] }>({
     method: "GET",
-    path: `/agents/tools/audit-logs?limit=${limit}`,
+    path: `/api/v1/agents/tools/audit-logs?limit=${limit}`,
   });
 }
 
@@ -381,7 +381,7 @@ export async function listPolicyDecisions(
 ): Promise<{ decisions: PolicyDecisionDTO[] }> {
   return apiRequest<{ decisions: PolicyDecisionDTO[] }>({
     method: "GET",
-    path: `/agents/policy/decisions?limit=${limit}`,
+    path: `/api/v1/agents/policy/decisions?limit=${limit}`,
   });
 }
 
@@ -394,14 +394,14 @@ export async function retrieveMemoryInfluence(
   if (creatorId) qs.set("creator_id", creatorId);
   return apiRequest<MemoryInfluenceDTO>({
     method: "GET",
-    path: `/agents/memory/retrieve?${qs.toString()}`,
+    path: `/api/v1/agents/memory/retrieve?${qs.toString()}`,
   });
 }
 
 export async function getExecutionMetrics(): Promise<ExecutionMetricsSnapshot> {
   return apiRequest<ExecutionMetricsSnapshot>({
     method: "GET",
-    path: "/agents/metrics",
+    path: "/api/v1/agents/metrics",
   });
 }
 
@@ -416,11 +416,11 @@ export async function listAvailableModels(): Promise<{
   }>;
   stats: Record<string, Record<string, number>>;
 }> {
-  return apiRequest({ method: "GET", path: "/agents/models" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/models" });
 }
 
 export async function replayWorkflow(id: string): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "POST", path: `/agents/replay/${id}` });
+  return apiRequest({ method: "POST", path: `/api/v1/agents/replay/${id}` });
 }
 
 export async function forkWorkflow(
@@ -433,7 +433,7 @@ export async function forkWorkflow(
 ): Promise<{ workflow_id: string; parent_workflow_id: string; status: string }> {
   return apiRequest({
     method: "POST",
-    path: `/agents/fork/${id}`,
+    path: `/api/v1/agents/fork/${id}`,
     body,
   });
 }
@@ -444,28 +444,28 @@ export async function compareWorkflows(
 ): Promise<Record<string, unknown>> {
   return apiRequest({
     method: "GET",
-    path: `/agents/compare/${id}?other_workflow_id=${otherWorkflowId}`,
+    path: `/api/v1/agents/compare/${id}?other_workflow_id=${otherWorkflowId}`,
   });
 }
 
 export async function getWorkflowVersions(id: string): Promise<{ versions: unknown[] }> {
-  return apiRequest({ method: "GET", path: `/agents/workflow/versions/${id}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/workflow/versions/${id}` });
 }
 
 export async function getWorkflowLineage(id: string): Promise<{ branches: unknown[] }> {
-  return apiRequest({ method: "GET", path: `/agents/workflow/lineage/${id}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/workflow/lineage/${id}` });
 }
 
 export async function getWorkflowCosts(id: string): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: `/agents/costs/${id}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/costs/${id}` });
 }
 
 export async function getAgentsAnalytics(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/analytics" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/analytics" });
 }
 
 export async function getMemoryHealth(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/memory/health" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/memory/health" });
 }
 
 export async function submitAgentFeedback(body: {
@@ -476,34 +476,34 @@ export async function submitAgentFeedback(body: {
   metrics?: Record<string, unknown>;
   comment?: string;
 }): Promise<{ recorded: boolean; entry: Record<string, unknown> }> {
-  return apiRequest({ method: "POST", path: "/agents/feedback", body });
+  return apiRequest({ method: "POST", path: "/api/v1/agents/feedback", body });
 }
 
 export async function getReliabilityDiagnostics(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/reliability" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/reliability" });
 }
 
 export async function getIntelligenceAnalytics(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/intelligence/analytics" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/intelligence/analytics" });
 }
 
 export async function listExecutionStrategies(): Promise<{
   strategies: Array<Record<string, unknown>>;
   rankings: Array<Record<string, unknown>>;
 }> {
-  return apiRequest({ method: "GET", path: "/agents/strategies" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/strategies" });
 }
 
 export async function optimizeExecutionStrategies(body?: {
   auto_evolve?: boolean;
 }): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "POST", path: "/agents/strategies/optimize", body: body ?? {} });
+  return apiRequest({ method: "POST", path: "/api/v1/agents/strategies/optimize", body: body ?? {} });
 }
 
 export async function listStrategyExperiments(
   limit = 50,
 ): Promise<{ experiments: Array<Record<string, unknown>> }> {
-  return apiRequest({ method: "GET", path: `/agents/experiments?limit=${limit}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/experiments?limit=${limit}` });
 }
 
 export async function startStrategyExperiment(body: {
@@ -513,13 +513,13 @@ export async function startStrategyExperiment(body: {
   rollout_percent?: number;
   min_sample_size?: number;
 }): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "POST", path: "/agents/experiments/start", body });
+  return apiRequest({ method: "POST", path: "/api/v1/agents/experiments/start", body });
 }
 
 export async function getReinforcementHistory(
   limit = 100,
 ): Promise<{ trends: Record<string, unknown>; events: Array<Record<string, unknown>> }> {
-  return apiRequest({ method: "GET", path: `/agents/reinforcement?limit=${limit}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/reinforcement?limit=${limit}` });
 }
 
 export async function getReinforcementHistoryDetailed(
@@ -529,7 +529,7 @@ export async function getReinforcementHistoryDetailed(
   events: Array<Record<string, unknown>>;
   external_updates: Array<Record<string, unknown>>;
 }> {
-  return apiRequest({ method: "GET", path: `/agents/reinforcement/history?limit=${limit}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/reinforcement/history?limit=${limit}` });
 }
 
 export async function ingestOutcomes(body: {
@@ -539,39 +539,39 @@ export async function ingestOutcomes(body: {
   creator_id?: string;
   items?: Array<Record<string, unknown>>;
 }): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "POST", path: "/agents/outcomes/ingest", body });
+  return apiRequest({ method: "POST", path: "/api/v1/agents/outcomes/ingest", body });
 }
 
 export async function getContentOutcome(id: string): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: `/agents/outcomes/${id}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/outcomes/${id}` });
 }
 
 export async function getCreatorIntelligenceProfile(
   creatorId: string,
 ): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: `/agents/creator/profile/${creatorId}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/creator/profile/${creatorId}` });
 }
 
 export async function getAudienceInsights(creatorId: string): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: `/agents/audience/insights/${creatorId}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/audience/insights/${creatorId}` });
 }
 
 export async function getEvaluatorAccuracy(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/evaluator/accuracy" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/evaluator/accuracy" });
 }
 
 export async function getStrategyGenerations(
   limit = 50,
 ): Promise<{ generations: Array<Record<string, unknown>> }> {
-  return apiRequest({ method: "GET", path: `/agents/strategy/generations?limit=${limit}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/strategy/generations?limit=${limit}` });
 }
 
 export async function getBusinessIntelligence(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/business/intelligence" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/business/intelligence" });
 }
 
 export async function getRoutingEffectiveness(): Promise<Record<string, unknown>> {
-  return apiRequest({ method: "GET", path: "/agents/routing/effectiveness" });
+  return apiRequest({ method: "GET", path: "/api/v1/agents/routing/effectiveness" });
 }
 
 export async function getKnowledgeGraph(params?: {
@@ -584,7 +584,7 @@ export async function getKnowledgeGraph(params?: {
   if (params?.start_id) qs.set("start_id", params.start_id);
   if (params?.max_depth != null) qs.set("max_depth", String(params.max_depth));
   const q = qs.toString();
-  return apiRequest({ method: "GET", path: `/agents/knowledge/graph${q ? `?${q}` : ""}` });
+  return apiRequest({ method: "GET", path: `/api/v1/agents/knowledge/graph${q ? `?${q}` : ""}` });
 }
 
 export async function recoverAutonomousWorkflow(
@@ -594,6 +594,6 @@ export async function recoverAutonomousWorkflow(
 ): Promise<Record<string, unknown>> {
   return apiRequest({
     method: "POST",
-    path: `/agents/recover/${id}?cancel=${cancel}&reroute=${reroute}`,
+    path: `/api/v1/agents/recover/${id}?cancel=${cancel}&reroute=${reroute}`,
   });
 }

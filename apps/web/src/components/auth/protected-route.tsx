@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
@@ -8,13 +8,21 @@ import { useUserContext } from "../../lib/auth/user-context";
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, isLoading, authError } = useUserContext();
 
+  const isDemo = pathname === "/dashboard/demo";
+
   useEffect(() => {
+    if (isDemo) return;
     if (!isLoading && !user) {
       router.replace("/auth/login");
     }
-  }, [isLoading, router, user]);
+  }, [isDemo, isLoading, router, user]);
+
+  if (isDemo) {
+    return <>{children}</>;
+  }
 
   if (isLoading) {
     return (

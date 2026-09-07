@@ -225,10 +225,24 @@ class DnaService:
     async def update_profile(self, user_id: UUID, req: CreatorProfileUpdateRequest) -> CreatorProfileOut:
         current = await self.get_latest(user_id=user_id)
         if not current:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No Creator DNA found to update. Please analyze DNA first.",
+            current = CreatorProfileOut(
+                user_id=user_id,
+                tone=req.tone or "Direct, Conversational, Analytical",
+                hook_style=req.hook_style or "Questions, Contrarian statements, Curiosity gaps",
+                hook_style_patterns=["Direct Address", "Contrarian Premise", "Question Hook"],
+                pacing=req.pacing or "Fast opening (0-3s), dense tactical middle, clear singular takeaway.",
+                cta_style=req.cta_style or "Value-driven single ask",
+                content_pillars=req.content_pillars or ["Core Insights", "Developer Productivity", "Engineering Strategy"],
+                strategic_strengths=["Clear articulation", "Authentic technical voice"],
+                opportunity_gaps=["Refine hook retention"],
+                creator_rules_summary=req.creator_rules_summary or ["Focus on value first", "Keep it concise"],
+                brand_rules=req.brand_rules or [],
+                avoid_words=req.avoid_words or [],
+                preferred_words=req.preferred_words or [],
+                confidence_score=75,
+                profile_version=1,
             )
+            return await self.creator_profiles_repo.save_new_version(user_id=user_id, profile=current)
 
         if req.tone is not None:
             current.tone = req.tone

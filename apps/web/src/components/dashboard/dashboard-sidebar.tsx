@@ -19,6 +19,14 @@ export function DashboardSidebar() {
   const isActive = (href: string) => pathname === href;
 
   const readiness = useMemo(() => {
+    if (pathname === "/dashboard/demo") {
+      return {
+        readyCount: 4,
+        total: 4,
+        nextStep: "Alex Sharma workspace primed. (Demo)",
+      };
+    }
+
     if (!userId) {
       return {
         readyCount: 0,

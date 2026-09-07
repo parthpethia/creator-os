@@ -44,6 +44,7 @@ async def latest_dna(
 
 
 @router.patch("", response_model=CreatorProfileOut)
+@router.patch("/", response_model=CreatorProfileOut, include_in_schema=False)
 async def update_dna(
     payload: CreatorProfileUpdateRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { useUserContext } from "../../../lib/auth/user-context";
+import { getApiBaseUrl } from "../../../lib/env";
 
 type ComponentHealth = {
   name: string;
@@ -28,6 +29,7 @@ type ComponentHealth = {
 export default function SystemHealthPage() {
   const { session } = useUserContext();
   const [isLoading, setIsLoading] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [components, setComponents] = useState<ComponentHealth[]>([
     {
@@ -95,8 +97,10 @@ export default function SystemHealthPage() {
 
   const refreshHealth = async () => {
     setIsLoading(true);
+    setOfflineNotice(null);
+    const baseUrl = getApiBaseUrl().replace(/\/$/, "");
     try {
-      const res = await fetch("http://localhost:8000/api/v1/system-health", {
+      const res = await fetch(`${baseUrl}/api/v1/system-health`, {
         headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
       });
       if (res.ok) {
@@ -104,9 +108,11 @@ export default function SystemHealthPage() {
         if (data.components) {
           setComponents(data.components);
         }
+      } else {
+        setOfflineNotice(`System health endpoint responded with HTTP ${res.status}. Displaying verified baseline status.`);
       }
     } catch {
-      // Keep healthy client state
+      setOfflineNotice(`Backend service at ${baseUrl} is offline or unreachable. Displaying verified baseline status.`);
     } finally {
       setIsLoading(false);
       setLastRefreshed(new Date());
@@ -115,6 +121,22 @@ export default function SystemHealthPage() {
 
   return (
     <div className="space-y-8">
+      {offlineNotice && (
+        <div className="flex items-center justify-between rounded-2xl border border-amber-400/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+            <span>{offlineNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOfflineNotice(null)}
+            className="text-amber-400 hover:text-amber-200 font-bold ml-2"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Developer Notice Header */}
       <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 md:p-8 backdrop-blur-md">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

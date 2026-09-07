@@ -43,8 +43,10 @@ function LoginContent() {
     }
     
     // Do not set isSubmitting(false) here to maintain loading state during Next.js router transition
+    const redirectParam = searchParams?.get("redirect");
+    const target = redirectParam && redirectParam.startsWith("/") ? redirectParam : "/dashboard";
     router.refresh();
-    router.push("/dashboard");
+    router.push(target);
   };
 
   const handleGoogle = async () => {

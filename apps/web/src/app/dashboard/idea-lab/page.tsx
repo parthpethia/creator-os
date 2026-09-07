@@ -237,27 +237,32 @@ export default function IdeaLabPage() {
       }
 
       const cachedIdeas = getContinuityJson<CachedIdeas>(userId, IDEAS_CACHE_KEY);
-      if (cachedIdeas) {
+      if (cachedIdeas && cachedIdeas.ideas?.length) {
         setIdeas(cachedIdeas.ideas ?? []);
         setBestNextMove(cachedIdeas.bestNextMove ?? null);
         setDidRestoreIdeas(true);
+        setIsGenerating(false);
         return;
       }
 
       if (authToken) {
         try {
           const latestIdeas = await getLatestIdeas({ userId, authToken });
-          const mapped = mapIdeaResponseToItem(latestIdeas);
-          setIdeas(mapped.ideas);
-          setBestNextMove(mapped.bestNextMove);
-          setContinuityJson(userId, IDEAS_CACHE_KEY, mapped);
-          setDidRestoreIdeas(true);
-          return;
+          if (latestIdeas.ideas?.length) {
+            const mapped = mapIdeaResponseToItem(latestIdeas);
+            setIdeas(mapped.ideas);
+            setBestNextMove(mapped.bestNextMove);
+            setContinuityJson(userId, IDEAS_CACHE_KEY, mapped);
+            setDidRestoreIdeas(true);
+            setIsGenerating(false);
+            return;
+          }
         } catch {
           // Generation fallback handles this.
         }
       }
       setDidRestoreIdeas(true);
+      setIsGenerating(false);
     };
 
     void hydrate();
@@ -351,11 +356,35 @@ export default function IdeaLabPage() {
 
   if (!ready || !profile || !userId || !authToken) {
     return (
-      <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 md:p-8">
-        <h1 className="text-2xl font-semibold text-white md:text-3xl">Preparing your Idea Lab...</h1>
-        <p className="mt-3 text-sm text-slate-300 md:text-base">
-          Creator DNA is required before idea recommendations. Redirecting you now.
+      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 md:p-8 backdrop-blur-md">
+        <div className="flex items-center gap-2 text-cyan-400">
+          <span className="flex h-2 w-2 rounded-full bg-cyan-400" />
+          <span className="text-xs font-bold uppercase tracking-[0.16em]">Creator DNA Required</span>
+        </div>
+        <h1 className="mt-2 text-2xl font-extrabold text-white md:text-3xl">Idea Lab Needs Your DNA</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300">
+          CreatorOS ranks ideas by cross-referencing market momentum with your authentic voice and past content resonance. Set up your Creator DNA first to unlock explainable opportunity scoring.
         </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href="/dashboard/creator-dna"
+            className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-bold text-slate-950 shadow transition hover:bg-cyan-300"
+          >
+            <span>Open Creator DNA</span>
+          </Link>
+          <Link
+            href="/dashboard/upload-scripts"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+          >
+            <span>Upload Past Scripts</span>
+          </Link>
+          <Link
+            href="/dashboard/demo"
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-5 py-2.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20"
+          >
+            <span>Explore Demo (Alex Sharma)</span>
+          </Link>
+        </div>
       </section>
     );
   }

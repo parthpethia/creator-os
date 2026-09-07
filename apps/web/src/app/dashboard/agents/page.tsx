@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import {
   listWorkflows,
   executeGoal,
@@ -45,24 +46,24 @@ export default function AgentControlCenter() {
           </p>
         </div>
         <div className="flex gap-2">
-          <a
+          <Link
             href="/dashboard/agents/intelligence"
             className="px-4 py-2 bg-violet-900/40 hover:bg-violet-800/50 text-violet-200 text-sm font-medium rounded-lg transition-colors"
           >
             Intelligence
-          </a>
-          <a
+          </Link>
+          <Link
             href="/dashboard/agents/analytics"
             className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium rounded-lg transition-colors"
           >
             Analytics
-          </a>
-          <a
+          </Link>
+          <Link
             href="/dashboard/agents/autonomous"
             className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium rounded-lg transition-colors"
           >
             Autonomous Runtime
-          </a>
+          </Link>
           <button
             onClick={() => setActiveTab("execute")}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors"
@@ -178,7 +179,7 @@ function WorkflowCard({ workflow }: { workflow: WorkflowStatus }) {
       : 0;
 
   return (
-    <a
+    <Link
       href={`/dashboard/agents/${workflow.id}`}
       className="block bg-zinc-900/50 border border-zinc-800 rounded-lg p-4 hover:border-zinc-700 transition-colors"
     >
@@ -228,7 +229,7 @@ function WorkflowCard({ workflow }: { workflow: WorkflowStatus }) {
           </div>
         </div>
       </div>
-    </a>
+    </Link>
   );
 }
 
