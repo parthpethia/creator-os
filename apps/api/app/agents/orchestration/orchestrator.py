@@ -69,22 +69,26 @@ class OrchestratorEngine:
 
     def _dispatch_execution(self, run: WorkflowRun, context: dict[str, Any] | None = None) -> None:
         """Dispatch task graph execution via Celery, falling back to asyncio task."""
+        from app.core.config import get_settings
+        settings = get_settings()
+
         dispatched = False
-        try:
-            from app.agents.tasks import execute_workflow
-            # Celery task execution attempt
-            res = execute_workflow.apply_async(
-                kwargs={
-                    "workflow_id": str(run.id),
-                    "goal": run.goal,
-                    "context": context or {},
-                    "creator_id": str(run.creator_id) if run.creator_id else None,
-                }
-            )
-            if res and hasattr(res, "id"):
-                dispatched = True
-        except Exception as exc:
-            logger.debug("Celery task dispatch unavailable, executing locally: %s", exc)
+        if settings.environment != "test":
+            try:
+                from app.agents.tasks import execute_workflow
+                # Celery task execution attempt
+                res = execute_workflow.apply_async(
+                    kwargs={
+                        "workflow_id": str(run.id),
+                        "goal": run.goal,
+                        "context": context or {},
+                        "creator_id": str(run.creator_id) if run.creator_id else None,
+                    }
+                )
+                if res and hasattr(res, "id"):
+                    dispatched = True
+            except Exception as exc:
+                logger.debug("Celery task dispatch unavailable, executing locally: %s", exc)
 
         if not dispatched:
             asyncio.create_task(self._execute_workflow(run))

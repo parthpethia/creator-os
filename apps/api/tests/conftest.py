@@ -3,14 +3,25 @@ import os
 import sys
 from pathlib import Path
 
-# Provide mock environment variables for test collection and execution when missing
-os.environ.setdefault("SUPABASE_URL", "https://mock-project.supabase.co")
-os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "mock-service-role-key-for-ci-testing")
-os.environ.setdefault("SUPABASE_JWT_SECRET", "mock-jwt-secret-key-for-ci-testing-32-chars")
-os.environ.setdefault("ENVIRONMENT", "test")
+# Provide mock environment variables for test collection and execution
+os.environ["SUPABASE_URL"] = "https://mock-project.supabase.co"
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = "mock-service-role-key-for-ci-testing"
+os.environ["SUPABASE_JWT_SECRET"] = "mock-jwt-secret-key-for-ci-testing-32-chars"
+os.environ["ENVIRONMENT"] = "test"
+os.environ["AI_PROVIDER"] = "mock"
+os.environ["GROQ_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["GOOGLE_API_KEY"] = ""
 
 # Ensure app module is importable in tests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+try:
+    from app.core.config import get_settings
+    get_settings.cache_clear()
+except Exception:
+    pass
 
 
 @pytest.fixture(autouse=True)

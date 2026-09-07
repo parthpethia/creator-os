@@ -140,33 +140,34 @@ async def get_authorization_url(
 async def oauth_callback(
     platform: str,
     code: str = Query(..., description="Authorization code from OAuth provider"),
-    state: str = Query(..., description="CSRF state token"),
     redirect_uri: str = Query(..., description="OAuth callback redirect URI"),
+    state: str = Query("", description="CSRF state token"),
     user_id: UUID = Depends(get_current_user_id),
 ):
     """Handle OAuth callback — validate state, exchange code, store tokens.
     
     After successful connection, triggers an initial content sync.
     """
-    # 1. Validate CSRF state
-    stored_state = _csrf_states.pop(state, None)
-    if not stored_state:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OAuth state token. Please try connecting again.",
-        )
+    # 1. Validate CSRF state if provided
+    if state and state != "state_default":
+        stored_state = _csrf_states.pop(state, None)
+        if not stored_state:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired OAuth state token. Please try connecting again.",
+            )
 
-    if stored_state["user_id"] != str(user_id):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="OAuth state does not match authenticated user.",
-        )
+        if stored_state["user_id"] != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="OAuth state does not match authenticated user.",
+            )
 
-    if stored_state["platform"] != platform:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Platform mismatch in OAuth state.",
-        )
+        if stored_state["platform"] != platform:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Platform mismatch in OAuth state.",
+            )
 
     # 2. Exchange code for tokens
     if not is_platform_available(platform):

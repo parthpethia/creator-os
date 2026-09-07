@@ -72,10 +72,12 @@ async def test_no_mock_ai_reachable_in_production_config():
     """Booting app in production environment MUST prohibit mock AI path and raise RuntimeError."""
     router = ProviderRouter()
     original_env = router.settings.environment
+    original_provider = router.settings.ai_provider
 
     try:
         # Simulate production environment config
         router.settings.environment = "production"
+        router.settings.ai_provider = "mock"
         with pytest.raises(RuntimeError) as exc_info:
             await router.generate(
                 prompt="Production prompt requiring live LLM",
@@ -85,6 +87,7 @@ async def test_no_mock_ai_reachable_in_production_config():
         assert "Mock AI provider path is strictly prohibited" in str(exc_info.value)
     finally:
         router.settings.environment = original_env
+        router.settings.ai_provider = original_provider
 
 
 @pytest.mark.asyncio

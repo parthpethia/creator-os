@@ -18,12 +18,12 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { useUserContext } from "../../../../lib/auth/user-context";
+import { useUserContext } from "@/lib/auth/user-context";
 import {
   getContentDetail,
   triggerAIAnalysis,
   type ContentDetail,
-} from "../../../../lib/api/analytics";
+} from "@/lib/api/analytics";
 
 function MetricPill({
   label,
@@ -138,7 +138,7 @@ export default function ContentDetailPage() {
             {(content.title || content.caption || "Untitled") as string}
           </h1>
         </div>
-        {content.url && (
+        {content.url ? (
           <a
             href={content.url as string}
             target="_blank"
@@ -147,17 +147,17 @@ export default function ContentDetailPage() {
           >
             <ExternalLink className="h-4 w-4 text-cyan-300" />
           </a>
-        )}
+        ) : null}
       </div>
 
       {/* Content Info */}
       <section className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 backdrop-blur-md">
         <div className="flex flex-col sm:flex-row gap-5">
-          {content.thumbnail_url && (
+          {content.thumbnail_url ? (
             <div className="w-full sm:w-48 h-28 rounded-xl overflow-hidden bg-slate-800 flex-shrink-0">
               <img src={content.thumbnail_url as string} alt="" className="w-full h-full object-cover" />
             </div>
-          )}
+          ) : null}
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs font-bold px-2 py-0.5 rounded border bg-red-500/20 text-red-300 border-red-400/30">
@@ -166,18 +166,18 @@ export default function ContentDetailPage() {
               <span className="text-xs text-slate-400">
                 {content.content_type as string}
               </span>
-              {content.published_at && (
+              {content.published_at ? (
                 <span className="text-xs text-slate-500">
                   <Clock className="h-3 w-3 inline mr-0.5" />
                   {new Date(content.published_at as string).toLocaleDateString()}
                 </span>
-              )}
+              ) : null}
             </div>
-            {content.description && (
+            {content.description ? (
               <p className="text-xs text-slate-400 line-clamp-3">
                 {(content.description as string).slice(0, 300)}
               </p>
-            )}
+            ) : null}
           </div>
         </div>
       </section>
