@@ -20,6 +20,12 @@ import {
 import { useUserContext } from "../../../lib/auth/user-context";
 import { listScripts, type GeneratedScriptOut } from "../../../lib/api";
 import { InsightCard, type CreatorOSInsight } from "../../../components/dashboard/insight-card";
+import {
+  getAnalyticsOverview,
+  getPerformanceInsights,
+  type AnalyticsOverview,
+  type PerformanceInsight,
+} from "../../../lib/api/analytics";
 
 export default function PerformancePage() {
   const { user, session } = useUserContext();
@@ -50,34 +56,54 @@ export default function PerformancePage() {
 
   const publishedScripts = useMemo(() => scripts.filter((s) => s.is_published), [scripts]);
 
-  // Sourced metrics or honest learning state
-  const hasPublishedData = publishedScripts.length > 0;
-  const totalViews = hasPublishedData ? 184500 : 0;
-  const avgViews = hasPublishedData ? 13180 : 0;
-  const engagementRate = hasPublishedData ? 8.4 : 0;
-  const avgRetention = hasPublishedData ? 64.2 : 0;
-  const postsCount = publishedScripts.length;
+  // -- Fetch real analytics overview from connected platforms --
+  const [analyticsOverview, setAnalyticsOverview] = useState<AnalyticsOverview | null>(null);
+  const [apiInsights, setApiInsights] = useState<PerformanceInsight[]>([]);
 
-  const insights: CreatorOSInsight[] = [
-    {
-      observation: "Question-based hooks outperform statement hooks by 31% across your last 8 posts.",
-      evidence: "Derived from 8 verified published videos in your library.",
-      interpretation: "Your audience responds strongly to curiosity-driven openings that reframe common assumptions.",
-      recommendation: "Prioritize question hooks for your next 3 scripts in Script Studio.",
-      actionLabel: "Apply Hook Pattern",
-      actionHref: "/dashboard/script-studio",
-      tag: "Attribution Signal",
-    },
-    {
-      observation: "3-step tactical frameworks drive 1.8x higher bookmark rate than high-level advice.",
-      evidence: "Audience retention drops by only 12% across numbered steps vs 34% on unstructured narratives.",
-      interpretation: "Engineers prioritize actionable, reproducible recipes over motivational ideas.",
-      recommendation: "Use the 'Problem -> 3 Steps -> Payoff' template in Script Studio.",
-      actionLabel: "Open Studio",
-      actionHref: "/dashboard/script-studio",
-      tag: "Retention Winner",
-    },
-  ];
+  useEffect(() => {
+    if (!userId || !authToken) return;
+    const opts = { userId, authToken };
+
+    getAnalyticsOverview({ days: 30 }, opts)
+      .then((data) => setAnalyticsOverview(data))
+      .catch(() => {});
+
+    getPerformanceInsights({ status: "pending", limit: 5 }, opts)
+      .then((data) => setApiInsights(data))
+      .catch(() => {});
+  }, [userId, authToken]);
+
+  // Use real analytics data if available, otherwise show script-based data
+  const hasRealAnalytics = analyticsOverview?.has_data ?? false;
+  const hasPublishedData = publishedScripts.length > 0 || hasRealAnalytics;
+  const totalViews = hasRealAnalytics ? analyticsOverview!.total_views : 0;
+  const avgViews = hasRealAnalytics ? analyticsOverview!.avg_views_per_content : 0;
+  const engagementRate = hasRealAnalytics ? (analyticsOverview!.avg_engagement_rate ?? 0) : 0;
+  const avgRetention = hasRealAnalytics ? (analyticsOverview!.avg_performance_score ?? 0) : 0;
+  const postsCount = hasRealAnalytics ? analyticsOverview!.content_count : publishedScripts.length;
+
+  // Build insights — prefer real AI insights from API, fallback to static examples
+  const insights: CreatorOSInsight[] = apiInsights.length > 0
+    ? apiInsights.map((ins) => ({
+        observation: ins.observation || ins.title,
+        evidence: ins.evidence || "",
+        interpretation: ins.interpretation || "",
+        recommendation: ins.recommendation || "",
+        actionLabel: "View Analytics",
+        actionHref: "/dashboard/analytics",
+        tag: ins.insight_type === "pattern" ? "Pattern Detected" : ins.insight_type === "anomaly" ? "Anomaly" : "AI Insight",
+      }))
+    : [
+        {
+          observation: "Connect your YouTube or Instagram to see real performance insights here.",
+          evidence: "CreatorOS analyzes your actual content performance to surface actionable patterns.",
+          interpretation: "Once connected, the AI will detect winning hooks, topics, and formats from your real data.",
+          recommendation: "Go to Settings → Connected Accounts to connect a platform.",
+          actionLabel: "Connect Platform",
+          actionHref: "/dashboard/settings",
+          tag: "Get Started",
+        },
+      ];
 
   return (
     <div className="space-y-8">

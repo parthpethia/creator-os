@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import audience, commerce, dna, eval, ideas, scripts, voice, performance, comparisons, telemetry, trends, trend_matching, opportunity_expansion, agents, platform_auth, support, ai_health, workspace, ingestion, health, repurpose
+from app.api.v1.endpoints import audience, commerce, dna, eval, ideas, scripts, voice, performance, comparisons, telemetry, trends, trend_matching, opportunity_expansion, agents, platform_auth, support, ai_health, workspace, ingestion, health, repurpose, analytics, cron
 
 router = APIRouter()
 
@@ -31,7 +31,8 @@ router.include_router(ai_health.router)
 router.include_router(workspace.router)
 router.include_router(ingestion.router)
 router.include_router(health.router)
-
+router.include_router(analytics.router)
+router.include_router(cron.router)
 
 
 

@@ -20,6 +20,13 @@ import { useUserContext } from "../../../lib/auth/user-context";
 import { getSupabaseBrowserClient } from "../../../lib/supabase/client";
 import { upsertPublicUserProfile } from "../../../lib/users/profile";
 import { useCreatorProfile } from "../../../lib/users/use-creator-profile";
+import {
+  listConnections,
+  getAuthorizationUrl,
+  syncPlatform,
+  disconnectPlatform,
+  type SocialConnection,
+} from "../../../lib/api/platforms";
 
 const platformOptions = [
   { value: "youtube", label: "YouTube" },
@@ -108,6 +115,219 @@ type SettingsTab =
   | "ai_engine"
   | "connected_accounts"
   | "data_privacy";
+
+// -- Real Connected Accounts Component --
+const PLATFORM_LABELS: Record<string, { name: string; color: string; icon: string }> = {
+  youtube: { name: "YouTube", color: "border-red-400/30 bg-red-500/10", icon: "▶" },
+  instagram: { name: "Instagram", color: "border-fuchsia-400/30 bg-fuchsia-500/10", icon: "◎" },
+  tiktok: { name: "TikTok", color: "border-cyan-400/30 bg-cyan-500/10", icon: "♪" },
+};
+
+const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
+  active: { label: "Connected", cls: "bg-emerald-400/20 text-emerald-300 border-emerald-400/30" },
+  expired: { label: "Token Expired", cls: "bg-amber-400/20 text-amber-300 border-amber-400/30" },
+  reauth_required: { label: "Reconnect Required", cls: "bg-rose-400/20 text-rose-300 border-rose-400/30" },
+  disconnected: { label: "Disconnected", cls: "bg-slate-400/20 text-slate-400 border-slate-400/30" },
+};
+
+function ConnectedAccountsTab() {
+  const { user, session } = useUserContext();
+  const userId = user?.id ?? null;
+  const authToken = session?.access_token ?? null;
+  const opts = userId && authToken ? { userId, authToken } : undefined;
+
+  const [connections, setConnections] = useState<SocialConnection[]>([]);
+  const [availablePlatforms, setAvailablePlatforms] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [syncingPlatform, setSyncingPlatform] = useState<string | null>(null);
+
+  const loadConnections = async () => {
+    if (!opts) return;
+    setIsLoading(true);
+    try {
+      const data = await listConnections(opts);
+      setConnections(data.connections || []);
+      setAvailablePlatforms(data.available_platforms || []);
+    } catch {
+      // API not available
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadConnections();
+  }, [userId, authToken]);
+
+  const handleConnect = async (platform: string) => {
+    if (!opts) return;
+    try {
+      const redirectUri = `${window.location.origin}/api/v1/platforms/${platform}/callback`;
+      const resp = await getAuthorizationUrl(platform, redirectUri, opts);
+      window.location.href = resp.authorization_url;
+    } catch (err) {
+      console.error("Failed to start OAuth:", err);
+    }
+  };
+
+  const handleSync = async (platform: string) => {
+    if (!opts) return;
+    setSyncingPlatform(platform);
+    try {
+      await syncPlatform(platform, opts);
+      await loadConnections();
+    } finally {
+      setSyncingPlatform(null);
+    }
+  };
+
+  const handleDisconnect = async (platform: string) => {
+    if (!opts || !confirm(`Disconnect ${platform}? Your imported content will be retained.`)) return;
+    try {
+      await disconnectPlatform(platform, opts);
+      await loadConnections();
+    } catch (err) {
+      console.error("Failed to disconnect:", err);
+    }
+  };
+
+  const connectedPlatformNames = connections.filter(c => c.access_status !== "disconnected").map(c => c.platform);
+  const unconnectedPlatforms = availablePlatforms.filter(p => !connectedPlatformNames.includes(p));
+
+  return (
+    <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-5 backdrop-blur-md">
+      <div>
+        <h3 className="text-base font-bold text-white">Connected Platforms</h3>
+        <p className="text-xs text-slate-400">
+          Connect your social accounts to import content and pull real performance analytics into CreatorOS.
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="flex items-center gap-2 py-6 justify-center text-xs text-slate-400">
+          <RefreshCw className="h-4 w-4 animate-spin" />
+          Loading connections...
+        </div>
+      ) : (
+        <div className="space-y-3 text-xs">
+          {/* Connected accounts */}
+          {connections.filter(c => c.access_status !== "disconnected").map((conn) => {
+            const meta = PLATFORM_LABELS[conn.platform] || { name: conn.platform, color: "border-white/10 bg-slate-800", icon: "⬡" };
+            const status = STATUS_BADGES[conn.access_status] || STATUS_BADGES.active;
+
+            return (
+              <div
+                key={conn.platform}
+                className={`rounded-2xl border p-4 ${meta.color}`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">{meta.icon}</span>
+                    <div>
+                      <p className="font-bold text-white">{meta.name}</p>
+                      <p className="text-slate-400 text-[11px]">
+                        {conn.username ? `@${conn.username}` : conn.display_name || "Connected"}
+                        {conn.subscriber_count != null && (
+                          <> · {conn.subscriber_count.toLocaleString()} subscribers</>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`rounded-full border px-2.5 py-0.5 font-bold text-[10px] ${status.cls}`}>
+                    {status.label}
+                  </span>
+                </div>
+
+                {conn.last_synced_at && (
+                  <p className="text-[10px] text-slate-500 mb-2">
+                    Last synced: {new Date(conn.last_synced_at).toLocaleString()}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSync(conn.platform)}
+                    disabled={syncingPlatform === conn.platform}
+                    className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-semibold text-slate-300 hover:bg-white/10 transition disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${syncingPlatform === conn.platform ? "animate-spin" : ""}`} />
+                    {syncingPlatform === conn.platform ? "Syncing..." : "Sync Now"}
+                  </button>
+                  {(conn.access_status === "expired" || conn.access_status === "reauth_required") && (
+                    <button
+                      type="button"
+                      onClick={() => handleConnect(conn.platform)}
+                      className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 font-semibold text-amber-300 hover:bg-amber-500/20 transition"
+                    >
+                      Reconnect
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDisconnect(conn.platform)}
+                    className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 font-semibold text-rose-300 hover:bg-rose-500/20 transition"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Unconnected platforms */}
+          {unconnectedPlatforms.map((platform) => {
+            const meta = PLATFORM_LABELS[platform] || { name: platform, color: "border-white/10 bg-slate-950", icon: "⬡" };
+            return (
+              <div
+                key={platform}
+                className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-950 p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-lg opacity-50">{meta.icon}</span>
+                  <div>
+                    <p className="font-bold text-white">{meta.name}</p>
+                    <p className="text-slate-500">Not connected</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleConnect(platform)}
+                  className="rounded-xl bg-white px-3 py-1.5 font-bold text-slate-950 hover:bg-slate-200 shadow transition"
+                >
+                  Connect
+                </button>
+              </div>
+            );
+          })}
+
+          {/* Coming Soon: TikTok */}
+          {!availablePlatforms.includes("tiktok") && (
+            <div className="flex items-center justify-between rounded-2xl border border-white/5 bg-slate-950/50 p-4 opacity-60">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">♪</span>
+                <div>
+                  <p className="font-bold text-white">TikTok</p>
+                  <p className="text-slate-500">Coming soon</p>
+                </div>
+              </div>
+              <span className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400">
+                Coming Soon
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <Link
+        href="/dashboard/analytics"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
+      >
+        View Analytics Dashboard →
+      </Link>
+    </section>
+  );
+}
 
 export default function SettingsPage() {
   const { user } = useUserContext();
@@ -487,39 +707,8 @@ export default function SettingsPage() {
         </section>
       )}
 
-      {/* TAB 5: CONNECTED ACCOUNTS */}
       {activeTab === "connected_accounts" && (
-        <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 max-w-2xl space-y-5 backdrop-blur-md">
-          <h3 className="text-base font-bold text-white">Connected Platforms</h3>
-          <p className="text-xs text-slate-400">
-            Connect channels to auto-ingest past video transcripts and pull retention analytics.
-          </p>
-
-          <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-950 p-4">
-              <div className="space-y-0.5">
-                <p className="font-bold text-white">YouTube</p>
-                <p className="text-slate-400">Connected &middot; Transcript ingestion active</p>
-              </div>
-              <span className="rounded-full bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 font-bold">
-                Connected
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-950 p-4">
-              <div className="space-y-0.5">
-                <p className="font-bold text-white">TikTok</p>
-                <p className="text-slate-400">OAuth ready</p>
-              </div>
-              <button
-                type="button"
-                className="rounded-xl border border-white/20 bg-white/5 px-3 py-1.5 font-semibold text-slate-300 hover:bg-white/10"
-              >
-                Connect
-              </button>
-            </div>
-          </div>
-        </section>
+        <ConnectedAccountsTab />
       )}
 
       {/* TAB 6: DATA & PRIVACY */}

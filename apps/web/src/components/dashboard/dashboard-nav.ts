@@ -39,6 +39,12 @@ export const dashboardNavItems: DashboardNavItem[] = [
     badge: "Closed Loop",
   },
   {
+    label: "Analytics",
+    href: "/dashboard/analytics",
+    description: "Real performance data from your connected social accounts.",
+    badge: "New",
+  },
+  {
     label: "Upload Content",
     href: "/dashboard/upload-scripts",
     description: "Ingest past scripts, transcripts, and notes.",
