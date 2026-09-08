@@ -56,7 +56,7 @@ class CreatorLearningService:
         user_id: UUID,
         evidence_list: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Group evidence deterministically by feature key and evaluate patterns."""
+        """Group evidence deterministically by feature key and evaluate patterns across reach, views, and saves."""
         grouped: dict[str, list[dict[str, Any]]] = {}
 
         for ev in evidence_list:
@@ -90,7 +90,9 @@ class CreatorLearningService:
             p_type_raw, p_name = p_key.split(":", 1)
             p_type = p_type_raw.upper()
 
+            reach_ratios = []
             view_ratios = []
+            save_ratios = []
             retention_diffs = []
             evidence_ids = []
             source_content_ids = []
@@ -101,37 +103,57 @@ class CreatorLearningService:
                 metric = it.get("metric")
                 comp_val = it.get("comparison_value")
 
-                if metric == "views" and comp_val is not None:
+                if metric == "reach" and comp_val is not None:
+                    reach_ratios.append(float(comp_val))
+                elif metric == "views" and comp_val is not None:
                     view_ratios.append(float(comp_val))
+                elif metric == "saves" and comp_val is not None:
+                    save_ratios.append(float(comp_val))
                 elif metric == "retention" and comp_val is not None:
                     retention_diffs.append(float(comp_val))
 
             unique_content = list(set(source_content_ids))
             obs_count = len(unique_content)
-            median_ratio = self._calculate_median(view_ratios) if view_ratios else 1.0
+
+            # Prioritize reach ratios for Instagram, falling back to views or saves
+            primary_ratios = reach_ratios if reach_ratios else (view_ratios if view_ratios else save_ratios)
+            metric_used = "reach" if reach_ratios else ("views" if view_ratios else ("saves" if save_ratios else "retention"))
+
+            median_ratio = self._calculate_median(primary_ratios) if primary_ratios else 1.0
             median_ret_diff = self._calculate_median(retention_diffs) if retention_diffs else 0.0
 
             # Determine direction & strength
             if median_ratio >= 1.15 or median_ret_diff >= 5.0:
                 direction = "POSITIVE"
                 strength = round(median_ratio, 2)
-            elif median_ratio <= 0.80 or median_ret_diff <= -5.0:
+            elif median_ratio <= 0.85 or median_ret_diff <= -5.0:
                 direction = "NEGATIVE"
                 strength = round(median_ratio, 2)
             else:
                 direction = "NEUTRAL"
                 strength = 1.0
 
+            # Time-based decay / trend check:
+            # If there are 6+ observations and the latest half are significantly lower, mark WEAKENING
+            is_decaying = False
+            if len(primary_ratios) >= 6:
+                recent_half = primary_ratios[:len(primary_ratios)//2]
+                older_half = primary_ratios[len(primary_ratios)//2:]
+                recent_med = self._calculate_median(recent_half)
+                older_med = self._calculate_median(older_half)
+                if older_med >= 1.20 and recent_med < 1.0:
+                    is_decaying = True
+
             # Signal state & Confidence
             # Sample weight: scales from 0.3 at 3 samples to 1.0 at 10+ samples
             sample_weight = min(1.0, obs_count / 10.0)
 
-            # Consistency: fraction of observations consistent with direction
-            sample_size = len(view_ratios) or obs_count
+            # Consistency: fraction of observations matching direction
+            sample_size = len(primary_ratios) or obs_count
             if direction == "POSITIVE":
-                matching = sum(1 for r in view_ratios if r >= 1.0)
+                matching = sum(1 for r in primary_ratios if r >= 1.0)
             elif direction == "NEGATIVE":
-                matching = sum(1 for r in view_ratios if r < 1.0)
+                matching = sum(1 for r in primary_ratios if r < 1.0)
             else:
                 matching = sample_size
             consistency = matching / sample_size if sample_size > 0 else 0.5
@@ -143,28 +165,30 @@ class CreatorLearningService:
             raw_conf = sample_weight * consistency * (0.5 + 0.5 * effect_strength)
             confidence = round(max(0.15, min(0.95, raw_conf)), 2)
 
-            if obs_count < 3:
-                status = "EMERGING"  # Early signal / Insufficient Data
+            if is_decaying:
+                status = "WEAKENING"
+            elif obs_count < 3:
+                status = "EMERGING"  # Early signal / Insufficient data
             elif obs_count < 8:
                 status = "OBSERVED"
             else:
                 status = "STRONG" if confidence >= 0.65 else "OBSERVED"
 
-            # Transparent statement
+            # Transparent statement referencing actual measured metrics
             human_name = p_name.replace("_", " ").title()
             if direction == "POSITIVE":
-                if view_ratios and median_ratio > 1.0:
+                if primary_ratios and median_ratio > 1.0:
                     pct = int(round((median_ratio - 1.0) * 100))
-                    statement = f"{human_name} content outperforms your baseline views by +{pct}% ({obs_count} videos analyzed)."
+                    statement = f"{human_name} content outperforms your baseline {metric_used} by +{pct}% ({obs_count} measured posts)."
                 elif retention_diffs:
-                    statement = f"{human_name} content increases retention by +{round(median_ret_diff, 1)} percentage points across {obs_count} videos."
+                    statement = f"{human_name} content increases retention by +{round(median_ret_diff, 1)} percentage points across {obs_count} posts."
                 else:
-                    statement = f"{human_name} content shows consistent positive performance across {obs_count} videos."
+                    statement = f"{human_name} content shows consistent positive performance across {obs_count} posts."
             elif direction == "NEGATIVE":
                 pct = int(round((1.0 - median_ratio) * 100)) if median_ratio < 1.0 else 25
-                statement = f"{human_name} content underperforms your baseline by -{pct}% views across {obs_count} videos."
+                statement = f"{human_name} content underperforms your baseline by -{pct}% {metric_used} across {obs_count} posts."
             else:
-                statement = f"{human_name} content performs near your baseline across {obs_count} videos."
+                statement = f"{human_name} content performs near your baseline across {obs_count} posts."
 
             pattern_data = {
                 "user_id": user_id,
@@ -178,10 +202,13 @@ class CreatorLearningService:
                 "status": status,
                 "evidence_ids": evidence_ids,
                 "source_content_ids": list(set(source_content_ids)),
+                "platform": "instagram" if reach_ratios else "all",
                 "metadata": {
-                    "median_view_ratio": median_ratio,
+                    "median_ratio": median_ratio,
+                    "metric_used": metric_used,
                     "median_retention_diff": median_ret_diff,
                     "consistency": round(consistency, 2),
+                    "is_decaying": is_decaying,
                 },
             }
             detected_patterns.append(pattern_data)
@@ -193,7 +220,7 @@ class CreatorLearningService:
         user_id: UUID,
         patterns: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Generate learning proposals for high-confidence or strong patterns requiring creator review."""
+        """Generate learning proposals for strong or high-confidence observed patterns requiring creator review."""
         created_proposals = []
 
         for pat in patterns:
@@ -211,11 +238,15 @@ class CreatorLearningService:
                         continue
 
                 human_name = pat["pattern_key"].split(":", 1)[1].replace("_", " ").title()
+                ptype_lower = pat['pattern_type'].lower()
+                metric_name = pat.get("metadata", {}).get("metric_used", "reach")
+
                 if direction == "POSITIVE":
-                    proposal_text = f"CreatorOS detected that {human_name} ({pat['pattern_type'].lower()}) is outperforming your median baseline by {int(round((pat['strength'] - 1.0) * 100))}% across {obs_count} videos. Would you like to prioritize this in future idea generation?"
+                    lift_pct = int(round((pat['strength'] - 1.0) * 100))
+                    proposal_text = f"CreatorOS detected that {human_name} ({ptype_lower}) is outperforming your median baseline by +{lift_pct}% {metric_name} across {obs_count} posts. Would you like to prioritize this in future idea generation?"
                     suggested_action = f"Prioritize {human_name} in Creator DNA strategy."
                 else:
-                    proposal_text = f"CreatorOS detected that {human_name} ({pat['pattern_type'].lower()}) is underperforming your median baseline ({pat['strength']}x views across {obs_count} videos). Would you like to reduce similar recommendations?"
+                    proposal_text = f"CreatorOS detected that {human_name} ({ptype_lower}) is underperforming your median baseline ({pat['strength']}× {metric_name} across {obs_count} posts). Would you like to reduce similar recommendations?"
                     suggested_action = f"Deprioritize {human_name} in Creator DNA strategy."
 
                 proposal = await self.proposal_repo.create(
@@ -240,7 +271,7 @@ class CreatorLearningService:
         return created_proposals
 
     async def approve_proposal(self, user_id: UUID, proposal_id: UUID | str) -> dict[str, Any] | None:
-        """Approve a learning proposal and update Creator DNA version."""
+        """Approve a learning proposal, update Creator profile and persist a new Creator DNA version."""
         proposal = await self.proposal_repo.approve(user_id=user_id, proposal_id=proposal_id)
         if not proposal:
             return None
@@ -248,7 +279,7 @@ class CreatorLearningService:
         # Fetch current profile
         profile = await self.profiles_repo.get_by_user(user_id)
         if not profile:
-            return proposal
+            return {"proposal": proposal, "updated_profile": None, "new_version": 1}
 
         ev_summary = proposal.get("evidence_summary") or {}
         pattern_key = ev_summary.get("pattern_key", "")
@@ -273,7 +304,7 @@ class CreatorLearningService:
         elif direction == "NEGATIVE" and new_strength_note not in profile.opportunity_gaps:
             profile.opportunity_gaps.append(new_strength_note)
 
-        # Increment confidence based on evidence
+        # Increment confidence based on verified evidence
         profile.confidence_score = min(98, max(profile.confidence_score, int(ev_summary.get("confidence", 0.7) * 100)))
 
         # Save new version to database

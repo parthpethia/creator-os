@@ -4,6 +4,7 @@ import { apiRequest, type ApiClientOptions } from "./client";
 
 export interface AnalyticsOverview {
   total_views: number;
+  total_reach?: number;
   total_likes: number;
   total_comments: number;
   total_shares: number;
@@ -13,6 +14,7 @@ export interface AnalyticsOverview {
   net_followers: number;
   content_count: number;
   avg_views_per_content: number;
+  avg_reach_per_content?: number;
   period_days: number;
   changes: Record<string, number> | null;
   connected_platforms: string[];
@@ -32,6 +34,7 @@ export interface ContentPerformanceItem {
   duration_seconds: number | null;
   performance: {
     views: number | null;
+    reach?: number | null;
     likes: number | null;
     comments: number | null;
     shares: number | null;

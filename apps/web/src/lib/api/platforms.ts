@@ -75,6 +75,30 @@ export async function syncPlatform(
   });
 }
 
+export async function exchangeOAuthCallback(
+  platform: string,
+  data: {
+    code: string;
+    state: string;
+    redirect_uri: string;
+  },
+  options?: ApiClientOptions,
+): Promise<{
+  status: string;
+  platform: string;
+  platform_account_id: string;
+  username?: string;
+  display_name?: string;
+  message?: string;
+}> {
+  return apiRequest({
+    method: "POST",
+    path: `/api/v1/platforms/${platform}/callback`,
+    body: data,
+    options,
+  });
+}
+
 export async function disconnectPlatform(
   platform: string,
   options?: ApiClientOptions,
@@ -85,3 +109,4 @@ export async function disconnectPlatform(
     options,
   });
 }
+

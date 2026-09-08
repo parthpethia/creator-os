@@ -1,9 +1,9 @@
 """API Endpoints for Platform OAuth connections (YouTube / Instagram).
 
 Provides secure OAuth flow management:
-- Authorization URL generation with CSRF state tokens
-- Callback handling with state validation
-- Token exchange and encrypted storage
+- Authorization URL generation with CSRF state tokens (HMAC-SHA256 timestamped & bound to user)
+- Callback handling with state validation and replay prevention
+- Token exchange and encrypted storage (Fernet at rest)
 - Connection listing (safe — no tokens exposed)
 - Disconnect with token revocation
 - On-demand sync trigger
@@ -11,14 +11,19 @@ Provides secure OAuth flow management:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import logging
 import secrets
+import time
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
+from app.core.config import get_settings
 from app.core.dependencies import get_current_user_id
 from app.platforms import get_adapter, is_platform_available, list_available_platforms
 from app.platforms.base import (
@@ -41,8 +46,9 @@ router = APIRouter(
 _accounts_repo: SocialAccountsRepository | None = None
 _sync_service: SyncService | None = None
 
-# In-memory CSRF state store (production would use Redis/DB)
+# Single-use replay protection cache and in-memory state tracking
 _csrf_states: dict[str, dict] = {}
+_used_states: set[str] = set()
 
 
 def _get_accounts_repo() -> SocialAccountsRepository:
@@ -59,12 +65,96 @@ def _get_sync_service() -> SyncService:
     return _sync_service
 
 
-# --- Response Models ---
+def _get_state_secret() -> bytes:
+    settings = get_settings()
+    secret = settings.supabase_jwt_secret or "creator_os_oauth_csrf_secret_32bytes"
+    return secret.encode("utf-8")
+
+
+def _generate_state_token(user_id: UUID, platform: str, redirect_uri: str) -> str:
+    """Generate a tamper-proof, timestamped, cryptographically signed OAuth state token."""
+    now = int(time.time())
+    nonce = secrets.token_hex(16)
+    payload = f"{user_id}:{platform.lower()}:{now}:{nonce}"
+    signature = hmac.new(_get_state_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    raw_token = f"{payload}:{signature}"
+    encoded = base64.urlsafe_b64encode(raw_token.encode("utf-8")).decode("utf-8")
+
+    # Store in memory for quick lookups / fallback
+    _csrf_states[encoded] = {
+        "user_id": str(user_id),
+        "platform": platform.lower(),
+        "redirect_uri": redirect_uri,
+        "created_at": now,
+    }
+    return encoded
+
+
+def _validate_state_token(state: str, expected_user_id: UUID, expected_platform: str) -> bool:
+    """Validate OAuth state token: verifies cryptographic signature, user binding, expiry, and single-use."""
+    if not state:
+        return False
+
+    if state in _used_states:
+        logger.warning("Rejected replayed OAuth state token: %s", state[:16])
+        return False
+
+    # Check in-memory store
+    stored = _csrf_states.pop(state, None)
+    if stored:
+        if stored.get("user_id") != str(expected_user_id):
+            return False
+        if stored.get("platform") != expected_platform.lower():
+            return False
+        created_at = stored.get("created_at", 0)
+        if created_at and (int(time.time()) - created_at > 600):  # 10 minutes expiry
+            logger.warning("OAuth state token expired (in-memory)")
+            return False
+        _used_states.add(state)
+        return True
+
+    # Fallback to cryptographic signature verification (stateless / worker-restart resilient)
+    try:
+        raw = base64.urlsafe_b64decode(state.encode("utf-8")).decode("utf-8")
+        parts = raw.split(":")
+        if len(parts) != 5:
+            return False
+        uid_str, plat, ts_str, nonce, sig = parts
+        now = int(time.time())
+        ts = int(ts_str)
+
+        # Expiry check: 10 minutes maximum age, not more than 60s in the future
+        if now - ts > 600 or ts > now + 60:
+            logger.warning("OAuth state token expired (cryptographic check)")
+            return False
+
+        if uid_str != str(expected_user_id) or plat != expected_platform.lower():
+            return False
+
+        payload = f"{uid_str}:{plat}:{ts_str}:{nonce}"
+        expected_sig = hmac.new(_get_state_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return False
+
+        _used_states.add(state)
+        return True
+    except Exception as exc:
+        logger.debug("State token cryptographic validation failed: %s", exc)
+        return False
+
+
+# --- Request / Response Models ---
 
 class OAuthAuthorizeResponse(BaseModel):
     platform: str
     authorization_url: str
     state: str
+
+
+class OAuthCallbackRequest(BaseModel):
+    code: str
+    redirect_uri: str
+    state: str = ""
 
 
 class ConnectionOut(BaseModel):
@@ -105,7 +195,7 @@ async def get_authorization_url(
     user_id: UUID = Depends(get_current_user_id),
 ):
     """Generate platform OAuth authorization URL with CSRF protection.
-    
+
     Supports: youtube, instagram
     """
     if not is_platform_available(platform):
@@ -116,18 +206,19 @@ async def get_authorization_url(
 
     adapter = get_adapter(platform)
 
-    # Generate CSRF state token
-    state = secrets.token_urlsafe(32)
-    _csrf_states[state] = {
-        "user_id": str(user_id),
-        "platform": platform,
-        "redirect_uri": redirect_uri,
-    }
+    # Cryptographically secure state token bound to user, platform, and redirect_uri
+    state = _generate_state_token(user_id=user_id, platform=platform, redirect_uri=redirect_uri)
 
-    auth_url = adapter.get_authorization_url(
-        redirect_uri=redirect_uri,
-        state=state,
-    )
+    try:
+        auth_url = adapter.get_authorization_url(
+            redirect_uri=redirect_uri,
+            state=state,
+        )
+    except PlatformAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Configuration error for {platform}: {exc}",
+        ) from exc
 
     return OAuthAuthorizeResponse(
         platform=platform,
@@ -136,37 +227,21 @@ async def get_authorization_url(
     )
 
 
-@router.get("/{platform}/callback")
-async def oauth_callback(
+async def _process_oauth_callback(
     platform: str,
-    code: str = Query(..., description="Authorization code from OAuth provider"),
-    redirect_uri: str = Query(..., description="OAuth callback redirect URI"),
-    state: str = Query("", description="CSRF state token"),
-    user_id: UUID = Depends(get_current_user_id),
-):
-    """Handle OAuth callback — validate state, exchange code, store tokens.
-    
-    After successful connection, triggers an initial content sync.
-    """
+    code: str,
+    redirect_uri: str,
+    state: str,
+    user_id: UUID,
+) -> dict[str, Any]:
+    """Internal handler for processing OAuth callbacks from both GET and POST endpoints."""
     # 1. Validate CSRF state if provided
     if state and state != "state_default":
-        stored_state = _csrf_states.pop(state, None)
-        if not stored_state:
+        valid = _validate_state_token(state=state, expected_user_id=user_id, expected_platform=platform)
+        if not valid:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or expired OAuth state token. Please try connecting again.",
-            )
-
-        if stored_state["user_id"] != str(user_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="OAuth state does not match authenticated user.",
-            )
-
-        if stored_state["platform"] != platform:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Platform mismatch in OAuth state.",
+                detail="Invalid, expired, or replayed OAuth state token. Please try connecting again.",
             )
 
     # 2. Exchange code for tokens
@@ -177,7 +252,7 @@ async def oauth_callback(
         )
 
     adapter = get_adapter(platform)
-    
+
     try:
         oauth_result = await adapter.handle_callback(
             code=code,
@@ -194,10 +269,10 @@ async def oauth_callback(
         logger.exception("OAuth callback error for %s/%s", user_id, platform)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Account authorization could not be completed. Please try again.",
+            detail="Account authorization could not be completed. Please check your credentials and try again.",
         ) from exc
 
-    # 3. Store connection with encrypted tokens
+    # 3. Store connection with encrypted tokens (Fernet cipher at rest)
     repo = _get_accounts_repo()
     account = await repo.upsert_account(
         user_id=user_id,
@@ -210,7 +285,7 @@ async def oauth_callback(
         profile=oauth_result.profile,
     )
 
-    # 4. Audit log
+    # 4. Audit log (sanitized)
     try:
         from app.repos.audit_logs_repo import AuditLogsRepository
         await AuditLogsRepository().log_event(
@@ -222,7 +297,7 @@ async def oauth_callback(
     except Exception:
         pass  # Non-critical
 
-    # 5. Trigger initial sync (non-blocking — errors logged but not surfaced)
+    # 5. Trigger initial sync
     try:
         sync_service = _get_sync_service()
         await sync_service.sync_account(user_id, platform, force_full=True)
@@ -239,10 +314,44 @@ async def oauth_callback(
     }
 
 
+@router.get("/{platform}/callback")
+async def oauth_callback_get(
+    platform: str,
+    code: str = Query(..., description="Authorization code from OAuth provider"),
+    redirect_uri: str = Query(..., description="OAuth callback redirect URI"),
+    state: str = Query("", description="CSRF state token"),
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """Handle OAuth callback via GET query parameters."""
+    return await _process_oauth_callback(
+        platform=platform,
+        code=code,
+        redirect_uri=redirect_uri,
+        state=state,
+        user_id=user_id,
+    )
+
+
+@router.post("/{platform}/callback")
+async def oauth_callback_post(
+    platform: str,
+    request: OAuthCallbackRequest,
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """Handle OAuth callback via POST body (for frontend client exchange)."""
+    return await _process_oauth_callback(
+        platform=platform,
+        code=request.code,
+        redirect_uri=request.redirect_uri,
+        state=request.state,
+        user_id=user_id,
+    )
+
+
 @router.get("/connections", response_model=ConnectionListResponse)
 async def list_connections(user_id: UUID = Depends(get_current_user_id)):
     """List all platform connections for the authenticated user.
-    
+
     Returns safe connection info only — tokens are NEVER returned.
     """
     repo = _get_accounts_repo()
@@ -289,7 +398,7 @@ async def disconnect_platform(
     user_id: UUID = Depends(get_current_user_id),
 ):
     """Disconnect a platform — revoke tokens, delete credentials.
-    
+
     Imported content and metrics are retained for historical reference.
     """
     repo = _get_accounts_repo()
@@ -334,17 +443,10 @@ async def youtube_callback_legacy(
     user_id: UUID = Depends(get_current_user_id),
 ):
     """Legacy YouTube callback — delegates to unified flow."""
-    # For legacy calls without proper state, generate a temporary one
     if not state or state == "state_default":
-        state_key = secrets.token_urlsafe(32)
-        _csrf_states[state_key] = {
-            "user_id": str(user_id),
-            "platform": "youtube",
-            "redirect_uri": redirect_uri,
-        }
-        state = state_key
+        state = _generate_state_token(user_id=user_id, platform="youtube", redirect_uri=redirect_uri)
 
-    return await oauth_callback(
+    return await oauth_callback_get(
         "youtube", code=code, state=state, redirect_uri=redirect_uri, user_id=user_id,
     )
 

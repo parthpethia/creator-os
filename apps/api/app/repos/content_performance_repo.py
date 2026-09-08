@@ -258,7 +258,7 @@ class ContentPerformanceRepository:
         try:
             query = (
                 self.db.client.table("content_performance_snapshots")
-                .select("views, likes, comments, shares, saves, engagement_rate, performance_score, followers_gained, followers_lost")
+                .select("views, reach, impressions, likes, comments, shares, saves, engagement_rate, performance_score, followers_gained, followers_lost")
                 .eq("user_id", str(user_id))
                 .gte("snapshot_at", since)
             )
@@ -272,6 +272,8 @@ class ContentPerformanceRepository:
                 return self._empty_overview()
 
             total_views = sum(r.get("views") or 0 for r in rows)
+            total_reach = sum(r.get("reach") or 0 for r in rows)
+            total_impressions = sum(r.get("impressions") or 0 for r in rows)
             total_likes = sum(r.get("likes") or 0 for r in rows)
             total_comments = sum(r.get("comments") or 0 for r in rows)
             total_shares = sum(r.get("shares") or 0 for r in rows)
@@ -284,6 +286,8 @@ class ContentPerformanceRepository:
 
             return {
                 "total_views": total_views,
+                "total_reach": total_reach,
+                "total_impressions": total_impressions,
                 "total_likes": total_likes,
                 "total_comments": total_comments,
                 "total_shares": total_shares,
@@ -293,6 +297,7 @@ class ContentPerformanceRepository:
                 "net_followers": total_followers_gained - total_followers_lost,
                 "content_count": len(rows),
                 "avg_views_per_content": round(total_views / len(rows)) if rows else 0,
+                "avg_reach_per_content": round(total_reach / len(rows)) if rows else 0,
                 "period_days": days,
             }
         except Exception as exc:
@@ -336,7 +341,7 @@ class ContentPerformanceRepository:
         try:
             query = (
                 self.db.client.table("content_performance_snapshots")
-                .select("views, engagement_rate, avg_view_percentage, watch_time_seconds, performance_score")
+                .select("views, reach, impressions, shares, saves, engagement_rate, avg_view_percentage, watch_time_seconds, performance_score")
                 .eq("user_id", str(user_id))
             )
             if platform:
@@ -363,6 +368,10 @@ class ContentPerformanceRepository:
                 return sorted_v[n // 2]
 
             views_list = [r["views"] for r in rows if r.get("views") is not None]
+            reach_list = [r["reach"] for r in rows if r.get("reach") is not None]
+            impressions_list = [r["impressions"] for r in rows if r.get("impressions") is not None]
+            shares_list = [r["shares"] for r in rows if r.get("shares") is not None]
+            saves_list = [r["saves"] for r in rows if r.get("saves") is not None]
             eng_list = [r["engagement_rate"] for r in rows if r.get("engagement_rate") is not None]
             retention_list = [r["avg_view_percentage"] for r in rows if r.get("avg_view_percentage") is not None]
             wt_list = [r["watch_time_seconds"] for r in rows if r.get("watch_time_seconds") is not None]
@@ -370,6 +379,10 @@ class ContentPerformanceRepository:
 
             return {
                 "median_views": _median(views_list),
+                "median_reach": _median(reach_list),
+                "median_impressions": _median(impressions_list),
+                "median_shares": _median(shares_list),
+                "median_saves": _median(saves_list),
                 "median_engagement_rate": _median(eng_list),
                 "median_retention": _median(retention_list),
                 "median_watch_time": _median(wt_list),
@@ -393,6 +406,10 @@ class ContentPerformanceRepository:
                 return sorted_v[n // 2]
             return {
                 "median_views": _median([r["views"] for r in mem_rows if r.get("views") is not None]),
+                "median_reach": _median([r["reach"] for r in mem_rows if r.get("reach") is not None]),
+                "median_impressions": _median([r["impressions"] for r in mem_rows if r.get("impressions") is not None]),
+                "median_shares": _median([r["shares"] for r in mem_rows if r.get("shares") is not None]),
+                "median_saves": _median([r["saves"] for r in mem_rows if r.get("saves") is not None]),
                 "median_engagement_rate": _median([r["engagement_rate"] for r in mem_rows if r.get("engagement_rate") is not None]),
                 "median_retention": _median([r["avg_view_percentage"] for r in mem_rows if r.get("avg_view_percentage") is not None]),
                 "median_watch_time": _median([r["watch_time_seconds"] for r in mem_rows if r.get("watch_time_seconds") is not None]),
@@ -492,6 +509,8 @@ class ContentPerformanceRepository:
     def _empty_overview(self) -> dict[str, Any]:
         return {
             "total_views": 0,
+            "total_reach": 0,
+            "total_impressions": 0,
             "total_likes": 0,
             "total_comments": 0,
             "total_shares": 0,
@@ -501,5 +520,6 @@ class ContentPerformanceRepository:
             "net_followers": 0,
             "content_count": 0,
             "avg_views_per_content": 0,
+            "avg_reach_per_content": 0,
             "period_days": 0,
         }

@@ -102,7 +102,12 @@ class PatternRepository:
             rows = self.db.ensure_data(response, "Failed to fetch creator patterns")
             return rows
         except Exception:
-            return []
+            mem_items = list(self._in_memory_store.get(u_key, {}).values())
+            if status:
+                mem_items = [p for p in mem_items if p.get("status") == status]
+            if direction:
+                mem_items = [p for p in mem_items if p.get("direction") == direction]
+            return sorted(mem_items, key=lambda x: x.get("strength", 0.0), reverse=True)
 
     async def get_by_key(self, user_id: UUID, pattern_key: str) -> dict[str, Any] | None:
         u_key = str(user_id)

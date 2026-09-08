@@ -47,6 +47,10 @@ async def test_evidence_flip_recommendation_inversion():
         profile_version=1,
     )
     await creator_profiles_repo.upsert(user_id, profile)
+    creator_learning_service.content_repo = content_repo
+    creator_learning_service.performance_repo = perf_repo
+    creator_learning_service.evidence_engine.content_repo = content_repo
+    creator_learning_service.evidence_engine.performance_repo = perf_repo
 
     # ----------------------------------------------------
     # SCENARIO A: Topic X (Pricing) is Winner, Topic Y (Motivation) is Loser

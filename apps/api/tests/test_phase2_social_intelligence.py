@@ -180,7 +180,7 @@ class TestYouTubeAdapter:
 
 
 class TestInstagramAdapter:
-    """Tests for Instagram platform adapter (mock mode)."""
+    """Tests for Instagram platform adapter."""
 
     def test_adapter_has_correct_platform(self):
         from app.platforms.instagram_adapter import InstagramAdapter
@@ -189,26 +189,69 @@ class TestInstagramAdapter:
         assert adapter.platform == PlatformType.INSTAGRAM
 
     @pytest.mark.asyncio
-    async def test_mock_callback(self):
+    async def test_unconfigured_fails_fast(self):
+        """When not configured with Meta App ID/Secret, operations must fail fast without mock fallback."""
         from app.platforms.instagram_adapter import InstagramAdapter
+        from app.platforms.base import PlatformAuthError
         adapter = InstagramAdapter()
-        result = await adapter.handle_callback(
-            code="mock_code",
-            redirect_uri="http://localhost:3000/callback",
-            state="csrf_456",
-        )
-        assert result.access_token.startswith("mock_ig_access_")
-        assert result.profile is not None
+        adapter._app_id = ""
+        adapter._app_secret = ""
+        assert not adapter.is_configured
+        with pytest.raises(PlatformAuthError, match="not configured"):
+            await adapter.handle_callback(
+                code="mock_code",
+                redirect_uri="http://localhost:3000/callback",
+                state="csrf_456",
+            )
 
     @pytest.mark.asyncio
-    async def test_mock_content_listing(self):
+    async def test_api_content_listing_with_mocked_http(self):
+        """Test real API content parser using mocked httpx responses."""
+        from unittest.mock import AsyncMock, patch, MagicMock
         from app.platforms.instagram_adapter import InstagramAdapter
+
         adapter = InstagramAdapter()
-        items, cursor = await adapter.list_content("mock_token")
-        assert len(items) > 0
-        # Instagram should return various content types
-        types = {item.content_type.value for item in items}
-        assert len(types) >= 2  # At least images and reels
+        adapter._app_id = "test_app"
+        adapter._app_secret = "test_secret"
+
+        mock_media_resp = MagicMock()
+        mock_media_resp.json.return_value = {
+            "data": [
+                {
+                    "id": "1789001",
+                    "caption": "Check out this Reel! #coding #ai",
+                    "media_type": "VIDEO",
+                    "media_product_type": "REELS",
+                    "permalink": "https://instagram.com/reel/abc",
+                    "timestamp": "2026-03-01T12:00:00+0000",
+                    "like_count": 150,
+                    "comments_count": 25,
+                },
+                {
+                    "id": "1789002",
+                    "caption": "Carousel tips #design",
+                    "media_type": "CAROUSEL_ALBUM",
+                    "media_product_type": "FEED",
+                    "permalink": "https://instagram.com/p/def",
+                    "timestamp": "2026-03-02T12:00:00+0000",
+                    "like_count": 80,
+                    "comments_count": 10,
+                },
+            ]
+        }
+        mock_media_resp.raise_for_status = MagicMock()
+
+        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+            mock_get.return_value = mock_media_resp
+            items, cursor = await adapter.list_content("test_token", platform_account_id="1789001")
+
+            assert len(items) == 2
+            types = {item.content_type.value for item in items}
+            assert "reel" in types
+            assert "carousel" in types
+            assert "coding" in items[0].tags
+            assert "ai" in items[0].tags
+
 
 
 # ---- ADAPTER REGISTRY TESTS ----

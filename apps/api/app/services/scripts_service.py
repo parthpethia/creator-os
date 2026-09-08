@@ -195,22 +195,39 @@ class ScriptsService:
     ) -> tuple[str, str, str, dict[str, list[str]]]:
         mode = self._style_modifiers(request)
         hook = f"{idea.hook_angle} ({mode})"
+        pillar = profile.content_pillars[0] if profile.content_pillars else "creator strategy"
         body = (
-            f"Frame the core problem in one line. Teach a 3-step {profile.content_pillars[0].lower()} framework. "
-            "End with one practical shift creators can execute today."
+            f"Context: Most creators approach {pillar.lower()} backwards. "
+            f"Value: Here is the 3-part framework that solves this. "
+            f"Proof: How top accounts implement this without burning out. "
+            f"Payoff: Double your consistency while cutting workflow time in half."
         )
-        cta = f"Comment 'PLAN' if you want the {idea.recommended_format} template."
+        cta = f"Comment 'PLAYBOOK' and I will send you the {pillar.lower()} blueprint."
         hook, cta = self._apply_voice_influence(hook, cta, voice_ctx, idea, mode)
-        # Sprint 6: If we have perf context, it overrides voice context (it's what actually works)
-        # We'll pass it in later. For now, let's just let it be.
+
+        # Instagram 6-part Reel Architecture: Hook -> Context -> Value -> Proof -> Payoff -> CTA
         structure = {
             "hook": [hook],
+            "context": [f"Frame the core bottleneck in {pillar.lower()} in 3-5 seconds."],
+            "value": [
+                "Step 1: The underlying mechanism",
+                "Step 2: The tactical execution step",
+                "Step 3: The key adjustment that protects retention",
+            ],
+            "proof": ["Benchmark outcome or before/after metrics."],
+            "payoff": ["The immediate transformation unlocked by this shift."],
+            "cta": [cta],
+            "visual_direction": [
+                "Vertical 9:16 talking head with dynamic word-by-word kinetic captions",
+                "B-roll screen recording overlay demonstrating Step 2",
+                "Cut to clean framework graphic checklist",
+                "Fast transition to proof screenshot with highlighted metric",
+            ],
             "body": [
                 "Problem statement",
                 "3-step framework",
                 "Execution example",
             ],
-            "cta": [cta],
             "b_roll": [
                 "Dashboard close-up",
                 "Framework checklist overlay",
@@ -263,18 +280,19 @@ class ScriptsService:
     ) -> tuple[str, str, str, dict[str, list[str]]]:
         mode = self._style_modifiers(request)
         hook = f"{idea.topic_title}: the creator playbook ({mode})"
-        body = "Carousel-style strategic sequence optimized for saves and shares."
-        cta = "Save this carousel and apply slide 3 today."
+        pillar = profile.content_pillars[0] if profile.content_pillars else "creator strategy"
+        body = f"7-slide Instagram Carousel sequence optimized for saves and shares in {pillar.lower()}."
+        cta = f"Save this carousel for reference when building your next {pillar.lower()} piece."
         hook, cta = self._apply_voice_influence(hook, cta, voice_ctx, idea, mode)
         structure = {
             "slides": [
-                f"Slide 1: Hook - {idea.hook_angle}",
-                "Slide 2: Why most creators fail",
-                f"Slide 3: Core framework from {profile.content_pillars[0]}",
-                "Slide 4: Example transformation",
-                "Slide 5: Tactical checklist",
-                "Slide 6: Common mistake to avoid",
-                "Slide 7: CTA and next move",
+                f"Slide 1: Bold Cover Hook - {idea.hook_angle}",
+                f"Slide 2: Core Tension - Why standard advice in {pillar.lower()} fails",
+                "Slide 3: Principle 1 - The fundamental shift",
+                "Slide 4: Principle 2 - The execution blueprint",
+                "Slide 5: Principle 3 - Tactical checklist & guardrails",
+                "Slide 6: Pitfall - The common mistake that ruins reach",
+                "Slide 7: Save & Share CTA - Summary and next action",
             ]
         }
         return hook, body, cta, structure

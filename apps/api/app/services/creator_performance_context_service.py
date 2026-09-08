@@ -83,10 +83,13 @@ class CreatorPerformanceContextService:
         for snap in top_snapshots:
             content = snap.get("social_content", {})
             results.append({
-                "title": content.get("title") or content.get("caption", "")[:80],
+                "title": content.get("title") or (content.get("caption") or "")[:80],
                 "content_type": content.get("content_type"),
                 "platform": content.get("platform"),
                 "views": snap.get("views"),
+                "reach": snap.get("reach"),
+                "saves": snap.get("saves"),
+                "shares": snap.get("shares"),
                 "engagement_rate": snap.get("engagement_rate"),
                 "performance_score": snap.get("performance_score"),
                 "published_at": content.get("published_at"),
@@ -238,8 +241,12 @@ class CreatorPerformanceContextService:
         baseline = context.get("baseline", {})
         if baseline:
             lines.append(f"\n### Baseline ({baseline.get('sample_size', 0)} content items)")
+            if baseline.get("median_reach"):
+                lines.append(f"- Median reach: {baseline.get('median_reach', 0):,.0f}")
             lines.append(f"- Median views: {baseline.get('median_views', 'N/A'):,.0f}")
             lines.append(f"- Median engagement rate: {baseline.get('median_engagement_rate', 'N/A')}%")
+            if baseline.get("median_saves"):
+                lines.append(f"- Median saves: {baseline.get('median_saves', 0):,.0f}")
             if baseline.get("median_retention"):
                 lines.append(f"- Median retention: {baseline['median_retention']:.1f}%")
 

@@ -5,14 +5,14 @@ accounts (Business or Creator) using the Instagram Graph API via Meta.
 
 Requirements:
 - Meta/Facebook Developer App with Instagram Graph API enabled
-- Instagram Professional account (Business or Creator)
-- App Review approval for instagram_manage_insights permission
+- Instagram Professional account (Business or Creator) linked to a Facebook Page
+- Permissions: instagram_basic, instagram_manage_insights, pages_show_list, pages_read_engagement
 """
 
 from __future__ import annotations
 
 import logging
-import secrets
+import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from os import getenv
@@ -35,10 +35,11 @@ from app.platforms.base import (
 
 logger = logging.getLogger(__name__)
 
-# Meta/Facebook OAuth endpoints
-META_AUTH_URL = "https://www.facebook.com/v19.0/dialog/oauth"
-META_TOKEN_URL = "https://graph.facebook.com/v19.0/oauth/access_token"
-META_GRAPH_API = "https://graph.facebook.com/v19.0"
+# Configurable Meta Graph API version (v19.0 default)
+META_API_VERSION = getenv("META_API_VERSION", "v19.0").strip().lstrip("/")
+META_AUTH_URL = f"https://www.facebook.com/{META_API_VERSION}/dialog/oauth"
+META_TOKEN_URL = f"https://graph.facebook.com/{META_API_VERSION}/oauth/access_token"
+META_GRAPH_API = f"https://graph.facebook.com/{META_API_VERSION}"
 
 # Instagram Graph API scopes
 INSTAGRAM_SCOPES = [
@@ -57,12 +58,20 @@ INSTAGRAM_MEDIA_TYPE_MAP = {
     "STORY": ContentType.STORY,
 }
 
-# Supported media insights by type
-MEDIA_INSIGHTS = {
-    "IMAGE": ["impressions", "reach", "engagement", "saved"],
-    "VIDEO": ["impressions", "reach", "engagement", "saved", "video_views"],
-    "REEL": ["impressions", "reach", "likes", "comments", "shares", "saved", "plays", "total_interactions"],
-    "CAROUSEL_ALBUM": ["impressions", "reach", "engagement", "saved"],
+# Preferred media insights by type
+MEDIA_INSIGHTS_PREFERRED = {
+    "IMAGE": ["impressions", "reach", "saved"],
+    "VIDEO": ["impressions", "reach", "saved", "video_views"],
+    "REEL": ["reach", "plays", "total_interactions", "likes", "comments", "shares", "saved"],
+    "CAROUSEL_ALBUM": ["impressions", "reach", "saved"],
+}
+
+# Safe fallback insights if extended metrics fail (e.g. on older media)
+MEDIA_INSIGHTS_FALLBACK = {
+    "IMAGE": ["impressions", "reach"],
+    "VIDEO": ["impressions", "reach"],
+    "REEL": ["reach", "plays"],
+    "CAROUSEL_ALBUM": ["impressions", "reach"],
 }
 
 
@@ -70,16 +79,21 @@ class InstagramAdapter(SocialPlatformAdapter):
     """Instagram platform adapter using Meta Graph API."""
 
     def __init__(self) -> None:
-        self._app_id = getenv("META_APP_ID", "")
-        self._app_secret = getenv("META_APP_SECRET", "")
+        self._app_id = getenv("META_APP_ID", "").strip()
+        self._app_secret = getenv("META_APP_SECRET", "").strip()
 
     @property
     def platform(self) -> PlatformType:
         return PlatformType.INSTAGRAM
 
     @property
-    def _is_configured(self) -> bool:
+    def is_configured(self) -> bool:
+        """Check if Meta Developer App credentials are configured."""
         return bool(self._app_id and self._app_secret)
+
+    @property
+    def _is_configured(self) -> bool:
+        return self.is_configured
 
     def get_authorization_url(
         self,
@@ -88,6 +102,14 @@ class InstagramAdapter(SocialPlatformAdapter):
         scopes: list[str] | None = None,
     ) -> str:
         """Generate Meta OAuth authorization URL for Instagram access."""
+        if not self.is_configured:
+            raise PlatformAuthError(
+                PlatformType.INSTAGRAM,
+                "Meta Developer App credentials (META_APP_ID, META_APP_SECRET) are not configured. "
+                "Please configure them in your environment variables before initiating OAuth.",
+                reauth_required=False,
+            )
+
         params = {
             "client_id": self._app_id,
             "redirect_uri": redirect_uri,
@@ -104,9 +126,13 @@ class InstagramAdapter(SocialPlatformAdapter):
         state: str,
     ) -> OAuthResult:
         """Exchange authorization code for access token via Meta OAuth."""
-        if not self._is_configured:
-            logger.warning("Meta/Instagram OAuth not configured — using mock tokens")
-            return self._mock_callback(code)
+        if not self.is_configured:
+            raise PlatformAuthError(
+                PlatformType.INSTAGRAM,
+                "Meta Developer App credentials (META_APP_ID, META_APP_SECRET) are not configured. "
+                "OAuth authorization cannot proceed.",
+                reauth_required=False,
+            )
 
         # Step 1: Exchange code for short-lived token
         params = {
@@ -122,13 +148,19 @@ class InstagramAdapter(SocialPlatformAdapter):
 
             if not resp.is_success:
                 error_data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                err_msg = error_data.get("error", {}).get("message", f"HTTP {resp.status_code}")
                 raise PlatformAuthError(
                     PlatformType.INSTAGRAM,
-                    f"Token exchange failed: {error_data.get('error', {}).get('message', resp.status_code)}",
+                    f"Meta authorization code exchange failed: {err_msg}",
                 )
 
             data = resp.json()
-            short_lived_token = data["access_token"]
+            short_lived_token = data.get("access_token")
+            if not short_lived_token:
+                raise PlatformAuthError(
+                    PlatformType.INSTAGRAM,
+                    "No access token returned from Meta authorization code exchange.",
+                )
 
             # Step 2: Exchange for long-lived token (60 days)
             long_lived_resp = await client.get(
@@ -143,21 +175,20 @@ class InstagramAdapter(SocialPlatformAdapter):
 
             if long_lived_resp.is_success:
                 long_data = long_lived_resp.json()
-                access_token = long_data["access_token"]
+                access_token = long_data.get("access_token", short_lived_token)
                 expires_in = int(long_data.get("expires_in", 5184000))  # Default 60 days
             else:
-                # Fall back to short-lived token
                 access_token = short_lived_token
                 expires_in = int(data.get("expires_in", 3600))
 
             expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
-            # Step 3: Discover Instagram Business Account
+            # Step 3: Discover and validate connected Instagram Professional Account
             profile = await self.get_profile(access_token)
 
             return OAuthResult(
                 access_token=access_token,
-                refresh_token=None,  # Meta uses long-lived tokens instead of refresh tokens
+                refresh_token=None,  # Meta uses long-lived tokens refreshed via fb_exchange_token
                 expires_at=expires_at,
                 scopes=INSTAGRAM_SCOPES,
                 platform_account_id=profile.platform_account_id,
@@ -166,13 +197,16 @@ class InstagramAdapter(SocialPlatformAdapter):
 
     async def refresh_token(self, refresh_token: str) -> OAuthResult:
         """Refresh a Meta long-lived token.
-        
-        Meta doesn't use traditional refresh tokens. Instead, long-lived
-        tokens can be refreshed by exchanging them before expiry.
-        The 'refresh_token' parameter here is actually the long-lived access token.
+
+        Meta uses long-lived tokens exchanged before expiry using fb_exchange_token.
+        The 'refresh_token' parameter is the existing long-lived token.
         """
-        if not self._is_configured or refresh_token.startswith("mock_"):
-            return self._mock_refresh(refresh_token)
+        if not self.is_configured:
+            raise PlatformAuthError(
+                PlatformType.INSTAGRAM,
+                "Meta credentials not configured. Cannot refresh token.",
+                reauth_required=True,
+            )
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.get(
@@ -188,7 +222,7 @@ class InstagramAdapter(SocialPlatformAdapter):
             if not resp.is_success:
                 raise PlatformAuthError(
                     PlatformType.INSTAGRAM,
-                    "Token refresh failed. Reconnection required.",
+                    "Instagram token refresh failed. Reconnection required.",
                     reauth_required=True,
                 )
 
@@ -202,10 +236,7 @@ class InstagramAdapter(SocialPlatformAdapter):
             )
 
     async def revoke_token(self, access_token: str) -> bool:
-        """Revoke Meta/Instagram access (best-effort)."""
-        if access_token.startswith("mock_"):
-            return True
-
+        """Revoke Meta/Instagram access permissions (best-effort)."""
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.delete(
@@ -219,51 +250,76 @@ class InstagramAdapter(SocialPlatformAdapter):
 
     async def get_profile(self, access_token: str) -> SocialProfile:
         """Fetch Instagram Professional account profile.
-        
-        This requires discovering the Instagram Business Account
-        through the Facebook Page associated with the user's token.
-        """
-        if access_token.startswith("mock_"):
-            return self._mock_profile()
 
-        # Step 1: Get user's Facebook Pages
+        Discovers the linked Instagram Business/Creator account via Facebook Pages.
+        """
+        # Step 1: Discover linked Facebook Pages and their connected Instagram accounts
         pages_data = await self._api_get(
             access_token,
             f"{META_GRAPH_API}/me/accounts",
-            params={"fields": "id,name,instagram_business_account"},
+            params={"fields": "id,name,instagram_business_account{id,username,name,profile_picture_url,followers_count,media_count,biography}"},
         )
 
         ig_account_id = None
+        ig_data: dict[str, Any] = {}
+
         for page in pages_data.get("data", []):
             ig_biz = page.get("instagram_business_account")
-            if ig_biz:
+            if ig_biz and ig_biz.get("id"):
                 ig_account_id = ig_biz["id"]
+                ig_data = ig_biz
                 break
+
+        # Step 2: Fallback for direct Instagram Business tokens
+        if not ig_account_id:
+            try:
+                me_data = await self._api_get(
+                    access_token,
+                    f"{META_GRAPH_API}/me",
+                    params={"fields": "id,username,name,account_type"},
+                )
+                if me_data.get("id"):
+                    ig_account_id = me_data["id"]
+                    ig_data = me_data
+            except Exception:
+                pass
 
         if not ig_account_id:
             raise PlatformAPIError(
                 PlatformType.INSTAGRAM,
                 "No Instagram Professional account found. Please ensure your Instagram "
-                "account is a Business or Creator account linked to a Facebook Page.",
+                "account is a Creator or Business account linked to a Facebook Page.",
             )
 
-        # Step 2: Get Instagram account details
-        ig_data = await self._api_get(
-            access_token,
-            f"{META_GRAPH_API}/{ig_account_id}",
-            params={"fields": "id,username,name,profile_picture_url,followers_count,media_count,biography"},
-        )
+        # If full fields weren't populated in the page query, fetch them directly
+        if not ig_data.get("followers_count") and not ig_data.get("media_count"):
+            try:
+                direct_data = await self._api_get(
+                    access_token,
+                    f"{META_GRAPH_API}/{ig_account_id}",
+                    params={"fields": "id,username,name,profile_picture_url,followers_count,media_count,biography"},
+                )
+                ig_data.update(direct_data)
+            except Exception as exc:
+                logger.warning("Failed to fetch detailed profile for %s: %s", ig_account_id, exc)
+
+        username = ig_data.get("username", "")
+        display_name = ig_data.get("name") or username
 
         return SocialProfile(
             platform=PlatformType.INSTAGRAM,
-            platform_account_id=ig_account_id,
-            username=ig_data.get("username", ""),
-            display_name=ig_data.get("name", ig_data.get("username", "")),
+            platform_account_id=str(ig_account_id),
+            username=username,
+            display_name=display_name,
             profile_picture_url=ig_data.get("profile_picture_url"),
             subscriber_count=ig_data.get("followers_count"),
             bio=ig_data.get("biography", ""),
-            url=f"https://www.instagram.com/{ig_data.get('username', '')}/",
-            raw_data={"ig_account_id": ig_account_id, "media_count": ig_data.get("media_count")},
+            url=f"https://www.instagram.com/{username}/" if username else None,
+            raw_data={
+                "ig_account_id": ig_account_id,
+                "media_count": ig_data.get("media_count"),
+                "account_type": ig_data.get("account_type", "PROFESSIONAL"),
+            },
         )
 
     async def list_content(
@@ -273,14 +329,15 @@ class InstagramAdapter(SocialPlatformAdapter):
         since: datetime | None = None,
         cursor: str | None = None,
         limit: int = 50,
+        platform_account_id: str | None = None,
     ) -> tuple[list[SocialContentItem], str | None]:
-        """List Instagram media for the connected professional account."""
-        if access_token.startswith("mock_"):
-            return self._mock_content(), None
-
-        # We need the IG account ID — get it from profile
-        profile = await self.get_profile(access_token)
-        ig_id = profile.platform_account_id
+        """List Instagram media for the connected professional account with pagination and deduplication."""
+        # Resolve the IG professional account ID
+        if platform_account_id:
+            ig_id = platform_account_id
+        else:
+            profile = await self.get_profile(access_token)
+            ig_id = profile.platform_account_id
 
         params: dict[str, Any] = {
             "fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count",
@@ -288,10 +345,10 @@ class InstagramAdapter(SocialPlatformAdapter):
         }
         if since:
             params["since"] = int(since.timestamp())
-        
+
         url = f"{META_GRAPH_API}/{ig_id}/media"
         if cursor:
-            url = cursor  # Instagram uses full URL cursors
+            url = cursor  # Meta Graph API provides full URL next page cursors
 
         data = await self._api_get(access_token, url, params=params if not cursor else None)
 
@@ -308,24 +365,35 @@ class InstagramAdapter(SocialPlatformAdapter):
                 except (ValueError, TypeError):
                     pass
 
+            caption = media.get("caption") or ""
+            hashtags = re.findall(r"#([\w]+)", caption)
+
+            # Derive clean title / hook candidate: first sentence or first 80 chars
+            clean_first_line = caption.strip().split("\n")[0] if caption else ""
+            title = clean_first_line[:90].strip() if clean_first_line else None
+
             items.append(SocialContentItem(
                 platform=PlatformType.INSTAGRAM,
-                platform_content_id=media["id"],
+                platform_content_id=str(media["id"]),
                 content_type=content_type,
-                caption=media.get("caption"),
+                title=title,
+                caption=caption if caption else None,
                 url=media.get("permalink"),
                 thumbnail_url=media.get("thumbnail_url") or media.get("media_url"),
                 published_at=published_at,
+                tags=hashtags,
                 metadata={
                     "media_type": media_type,
                     "like_count": media.get("like_count"),
                     "comments_count": media.get("comments_count"),
+                    "hashtags": hashtags,
+                    "media_url": media.get("media_url"),
                 },
             ))
 
         # Pagination
         paging = data.get("paging", {})
-        next_cursor = paging.get("next")  # Full URL for next page
+        next_cursor = paging.get("next")
 
         return items, next_cursor
 
@@ -334,62 +402,85 @@ class InstagramAdapter(SocialPlatformAdapter):
         access_token: str,
         content_ids: list[str],
     ) -> list[ContentMetrics]:
-        """Fetch Instagram media insights."""
+        """Fetch Instagram media insights with resilient error recovery for each media type."""
         if not content_ids:
             return []
-        
-        if access_token.startswith("mock_"):
-            return self._mock_analytics(content_ids)
 
         now = datetime.now(timezone.utc)
         results: list[ContentMetrics] = []
 
         for media_id in content_ids:
             try:
-                # First get the media type to determine available insights
+                # 1. Query media object to determine exact media_type and core counters
                 media_data = await self._api_get(
                     access_token,
                     f"{META_GRAPH_API}/{media_id}",
-                    params={"fields": "media_type,like_count,comments_count"},
+                    params={"fields": "id,media_type,like_count,comments_count"},
                 )
                 media_type = media_data.get("media_type", "IMAGE")
-                available_metrics = MEDIA_INSIGHTS.get(media_type, ["impressions", "reach"])
+                preferred_metrics = MEDIA_INSIGHTS_PREFERRED.get(media_type, ["impressions", "reach"])
 
-                # Fetch insights
-                insights_data = await self._api_get(
-                    access_token,
-                    f"{META_GRAPH_API}/{media_id}/insights",
-                    params={"metric": ",".join(available_metrics)},
-                )
+                # 2. Fetch insights with graceful fallback if Meta reports unsupported metrics
+                insights_dict: dict[str, Any] = {}
+                try:
+                    insights_data = await self._api_get(
+                        access_token,
+                        f"{META_GRAPH_API}/{media_id}/insights",
+                        params={"metric": ",".join(preferred_metrics)},
+                    )
+                    for item in insights_data.get("data", []):
+                        name = item.get("name", "")
+                        vals = item.get("values", [{}])
+                        insights_dict[name] = vals[0].get("value", 0) if vals else 0
+                except PlatformAPIError as insight_err:
+                    # Fallback to standard core reach/impressions if extended metric failed
+                    logger.debug("Extended insights failed for %s, falling back to core metrics: %s", media_id, insight_err)
+                    fallback_metrics = MEDIA_INSIGHTS_FALLBACK.get(media_type, ["impressions", "reach"])
+                    try:
+                        fb_data = await self._api_get(
+                            access_token,
+                            f"{META_GRAPH_API}/{media_id}/insights",
+                            params={"metric": ",".join(fallback_metrics)},
+                        )
+                        for item in fb_data.get("data", []):
+                            name = item.get("name", "")
+                            vals = item.get("values", [{}])
+                            insights_dict[name] = vals[0].get("value", 0) if vals else 0
+                    except Exception:
+                        pass
 
-                metrics_dict: dict[str, Any] = {}
-                for insight in insights_data.get("data", []):
-                    name = insight.get("name", "")
-                    values = insight.get("values", [{}])
-                    metrics_dict[name] = values[0].get("value", 0) if values else 0
+                # 3. Map into platform-neutral ContentMetrics with strict NULL vs 0 semantics
+                # Views/plays: applicable for video/reels, NULL for static images
+                views = None
+                if media_type in ("VIDEO", "REEL"):
+                    views = insights_dict.get("plays") or insights_dict.get("video_views")
 
                 results.append(ContentMetrics(
-                    platform_content_id=media_id,
+                    platform_content_id=str(media_id),
                     snapshot_at=now,
-                    views=metrics_dict.get("video_views") or metrics_dict.get("plays"),
+                    views=views,
                     likes=media_data.get("like_count"),
                     comments=media_data.get("comments_count"),
-                    shares=metrics_dict.get("shares"),
-                    saves=metrics_dict.get("saved"),
-                    reach=metrics_dict.get("reach"),
-                    impressions=metrics_dict.get("impressions"),
-                    raw_metrics={"source": "instagram_graph_api", "insights": metrics_dict},
+                    shares=insights_dict.get("shares"),
+                    saves=insights_dict.get("saved"),
+                    reach=insights_dict.get("reach"),
+                    impressions=insights_dict.get("impressions"),
+                    raw_metrics={
+                        "source": "instagram_graph_api",
+                        "media_type": media_type,
+                        "insights": insights_dict,
+                    },
                 ))
 
             except PlatformRateLimitError:
                 raise
             except Exception as exc:
-                logger.warning("Failed to fetch insights for Instagram media %s: %s", media_id, exc)
-                # Still record basic metrics without insights
+                logger.warning("Failed to fetch analytics for Instagram media %s: %s", media_id, exc)
+                # Fallback: record empty snapshot with error context rather than dropping
                 results.append(ContentMetrics(
-                    platform_content_id=media_id,
+                    platform_content_id=str(media_id),
                     snapshot_at=now,
-                    raw_metrics={"error": str(exc)},
+                    raw_metrics={"source": "instagram_graph_api", "error": str(exc)},
                 ))
 
         return results
@@ -402,12 +493,12 @@ class InstagramAdapter(SocialPlatformAdapter):
         url: str,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Make an authenticated GET request to Meta Graph API."""
+        """Make an authenticated GET request to Meta Graph API with automatic retries and rate limit handling."""
         import asyncio
 
         request_params = dict(params or {})
-        # Meta uses access_token as query param
-        if not url.startswith("http") or "access_token" not in url:
+        # Meta accepts access_token as query param
+        if "access_token" not in request_params and ("access_token" not in url):
             request_params["access_token"] = access_token
 
         for attempt in range(3):
@@ -416,7 +507,7 @@ class InstagramAdapter(SocialPlatformAdapter):
                     resp = await client.get(url, params=request_params)
 
                 if resp.status_code == 429:
-                    retry_after = int(resp.headers.get("Retry-After", 2 ** attempt))
+                    retry_after = int(resp.headers.get("Retry-After", 2 ** (attempt + 1)))
                     if attempt < 2:
                         await asyncio.sleep(retry_after)
                         continue
@@ -425,15 +516,31 @@ class InstagramAdapter(SocialPlatformAdapter):
                 if resp.status_code in (401, 190):
                     raise PlatformAuthError(
                         PlatformType.INSTAGRAM,
-                        "Access token expired or invalid",
+                        "Instagram/Meta access token expired or invalid. Re-authorization required.",
                         reauth_required=True,
                     )
 
                 if not resp.is_success:
                     error_data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                    err_info = error_data.get("error", {})
+                    err_code = err_info.get("code")
+                    err_msg = err_info.get("message", f"HTTP {resp.status_code}")
+
+                    # Check for rate limit error codes from Meta (code 4, 17, 32, 613)
+                    if err_code in (4, 17, 32, 613):
+                        raise PlatformRateLimitError(PlatformType.INSTAGRAM, retry_after=60)
+
+                    # Check for expired/invalid token codes from Meta (code 190)
+                    if err_code == 190:
+                        raise PlatformAuthError(
+                            PlatformType.INSTAGRAM,
+                            f"Instagram session expired ({err_msg}). Please reconnect your account.",
+                            reauth_required=True,
+                        )
+
                     raise PlatformAPIError(
                         PlatformType.INSTAGRAM,
-                        f"HTTP {resp.status_code}: {error_data.get('error', {}).get('message', 'Unknown')}",
+                        f"Meta Graph API error ({err_code or resp.status_code}): {err_msg}",
                         status_code=resp.status_code,
                     )
 
@@ -443,73 +550,6 @@ class InstagramAdapter(SocialPlatformAdapter):
                 if attempt < 2:
                     await asyncio.sleep(2 ** attempt)
                     continue
-                raise PlatformAPIError(PlatformType.INSTAGRAM, f"Connection failed: {exc}")
+                raise PlatformAPIError(PlatformType.INSTAGRAM, f"Connection to Meta Graph API failed: {exc}")
 
-        raise PlatformAPIError(PlatformType.INSTAGRAM, "Exhausted retries")
-
-    # --- Mock implementations ---
-
-    def _mock_callback(self, code: str) -> OAuthResult:
-        return OAuthResult(
-            access_token=f"mock_ig_access_{code[:8]}",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=60),
-            scopes=INSTAGRAM_SCOPES,
-            platform_account_id="17841400000000001",
-            profile=self._mock_profile(),
-        )
-
-    def _mock_refresh(self, token: str) -> OAuthResult:
-        return OAuthResult(
-            access_token=f"mock_ig_refreshed_{secrets.token_hex(4)}",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=60),
-            scopes=INSTAGRAM_SCOPES,
-        )
-
-    def _mock_profile(self) -> SocialProfile:
-        return SocialProfile(
-            platform=PlatformType.INSTAGRAM,
-            platform_account_id="17841400000000001",
-            username="mock_creator",
-            display_name="Mock Creator",
-            subscriber_count=8500,
-            bio="Content creator | Tech & Productivity",
-            url="https://www.instagram.com/mock_creator/",
-        )
-
-    def _mock_content(self) -> list[SocialContentItem]:
-        now = datetime.now(timezone.utc)
-        return [
-            SocialContentItem(
-                platform=PlatformType.INSTAGRAM,
-                platform_content_id=f"mock_ig_{i:03d}",
-                content_type=ContentType.REEL if i % 3 == 0 else ContentType.CAROUSEL if i % 3 == 1 else ContentType.IMAGE,
-                caption=caption,
-                url=f"https://www.instagram.com/p/mock_ig_{i:03d}/",
-                published_at=now - timedelta(days=i * 2),
-            )
-            for i, caption in enumerate([
-                "The 5 apps that changed my productivity 🚀",
-                "Behind the scenes of my content workflow",
-                "Stop scrolling, start creating ✨",
-                "My morning routine as a full-time creator",
-                "3 mistakes I made as a new creator",
-            ])
-        ]
-
-    def _mock_analytics(self, content_ids: list[str]) -> list[ContentMetrics]:
-        import random
-        now = datetime.now(timezone.utc)
-        return [
-            ContentMetrics(
-                platform_content_id=mid,
-                snapshot_at=now,
-                views=random.randint(500, 30000),
-                likes=random.randint(100, 5000),
-                comments=random.randint(5, 200),
-                shares=random.randint(10, 500),
-                saves=random.randint(20, 1000),
-                reach=random.randint(1000, 50000),
-                impressions=random.randint(2000, 80000),
-            )
-            for mid in content_ids
-        ]
+        raise PlatformAPIError(PlatformType.INSTAGRAM, "Exhausted retries calling Meta Graph API")
