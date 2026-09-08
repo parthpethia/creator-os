@@ -21,10 +21,12 @@ import {
 import {
   ApiError,
   getLatestDNA,
+  getDNAOverview,
   getLatestIdeas,
   getLatestScript,
   listScripts,
   type CreatorProfileOut,
+  type CreatorPatternOut,
   type IdeaOut,
   type GeneratedScriptOut,
 } from "../../lib/api";
@@ -47,6 +49,8 @@ export default function DashboardHomePage() {
   const [latestScript, setLatestScript] = useState<GeneratedScriptOut | null>(null);
   const [scriptsList, setScriptsList] = useState<GeneratedScriptOut[]>([]);
 
+  const [patterns, setPatterns] = useState<CreatorPatternOut[]>([]);
+
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
 
@@ -59,14 +63,19 @@ export default function DashboardHomePage() {
     const loadDashboard = async () => {
       setIsLoading(true);
       try {
-        const [dnaRes, ideasRes, scriptRes, scriptsData] = await Promise.all([
+        const [dnaRes, overviewRes, ideasRes, scriptRes, scriptsData] = await Promise.all([
           getLatestDNA({ userId, authToken }).catch(() => ({ profile: null })),
+          getDNAOverview({ userId, authToken }).catch(() => null),
           getLatestIdeas({ userId, authToken }).catch(() => ({ ideas: [], best_next_move: null })),
           getLatestScript({ userId, authToken }).catch(() => ({ script: null })),
           listScripts(undefined, { userId, authToken }).catch(() => []),
         ]);
 
-        setDna(dnaRes.profile ?? null);
+        setDna(dnaRes?.profile ?? null);
+        const allPatterns = overviewRes
+          ? [...(overviewRes.working_patterns || []), ...(overviewRes.emerging_patterns || [])]
+          : [];
+        setPatterns(allPatterns);
         setIdeas(ideasRes.ideas ?? []);
         setBestNextMove(ideasRes.best_next_move ?? (ideasRes.ideas?.[0] ?? null));
         setLatestScript(scriptRes.script ?? null);
@@ -92,6 +101,38 @@ export default function DashboardHomePage() {
       published: published.length,
     };
   }, [ideas, scriptsList]);
+
+  const strongestHook = useMemo(() => {
+    const p = patterns.find((pat) => pat.pattern_type === "HOOK" && pat.direction === "POSITIVE");
+    if (p) {
+      return {
+        label: p.pattern_key.split(":")[1]?.replace(/_/g, " ").toUpperCase() || "QUESTION",
+        lift: p.strength >= 1.0 ? `+${Math.round((p.strength - 1) * 100)}% Views` : `${p.strength}x Views`,
+        badgeClass: "border-cyan-400/30 bg-cyan-400/10 text-cyan-300",
+      };
+    }
+    return {
+      label: dna?.hook_style_patterns?.[0] || "Declared Preference",
+      lift: "Declared",
+      badgeClass: "border-slate-700 bg-slate-800 text-slate-400",
+    };
+  }, [patterns, dna]);
+
+  const strongestFormat = useMemo(() => {
+    const p = patterns.find((pat) => pat.pattern_type === "FORMAT" && pat.direction === "POSITIVE");
+    if (p) {
+      return {
+        label: p.pattern_key.split(":")[1]?.replace(/_/g, " ") || "Short-form",
+        lift: `${p.strength}x Yield`,
+        badgeClass: "border-indigo-400/30 bg-indigo-500/10 text-indigo-300",
+      };
+    }
+    return {
+      label: "Short-form (<60s)",
+      lift: "Standard",
+      badgeClass: "border-slate-700 bg-slate-800 text-slate-400",
+    };
+  }, [patterns]);
 
   // Handle 1-click "Create This" from Today's Opportunity
   const handleCreateThis = (opportunity: IdeaOut) => {
@@ -320,11 +361,11 @@ export default function DashboardHomePage() {
                   Strongest Hook Pattern
                 </p>
                 <p className="mt-0.5 font-semibold text-white">
-                  {dna?.hook_style_patterns?.[0] || "Question + Immediate Consequence"}
+                  {strongestHook.label}
                 </p>
               </div>
-              <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                +31% Retention
+              <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${strongestHook.badgeClass}`}>
+                {strongestHook.lift}
               </span>
             </div>
 
@@ -334,11 +375,11 @@ export default function DashboardHomePage() {
                   Strongest Format
                 </p>
                 <p className="mt-0.5 font-semibold text-white">
-                  Short-form tactical teardown (60s)
+                  {strongestFormat.label}
                 </p>
               </div>
-              <span className="rounded-md border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
-                Highest Yield
+              <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${strongestFormat.badgeClass}`}>
+                {strongestFormat.lift}
               </span>
             </div>
 

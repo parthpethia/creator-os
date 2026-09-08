@@ -77,6 +77,12 @@ function mapIdeaResponseToItem(response: IdeasGenerateResponse): CachedIdeas {
     strategicValue: idea.strategic_value_score,
     isSaved: idea.is_saved,
     scores: idea.scores,
+    whyThisCreator: idea.why_this_creator,
+    whyNow: idea.why_now,
+    supportingEvidence: idea.supporting_evidence,
+    evidenceStrength: idea.evidence_strength,
+    creatorFitScore: idea.creator_fit_score,
+    outcomeStatus: idea.outcome_status,
   }));
 
   const bestNextMove = response.best_next_move
@@ -91,6 +97,12 @@ function mapIdeaResponseToItem(response: IdeasGenerateResponse): CachedIdeas {
         strategicValue: response.best_next_move.strategic_value_score,
         isSaved: response.best_next_move.is_saved,
         scores: response.best_next_move.scores,
+        whyThisCreator: response.best_next_move.why_this_creator,
+        whyNow: response.best_next_move.why_now,
+        supportingEvidence: response.best_next_move.supporting_evidence,
+        evidenceStrength: response.best_next_move.evidence_strength,
+        creatorFitScore: response.best_next_move.creator_fit_score,
+        outcomeStatus: response.best_next_move.outcome_status,
       }
     : null;
 

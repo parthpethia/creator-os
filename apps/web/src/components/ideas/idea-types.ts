@@ -22,4 +22,11 @@ export type IdeaItem = {
   strategicValue: number;
   isSaved?: boolean;
   scores?: IdeaScoreBreakdown;
+  whyThisCreator?: string | null;
+  whyNow?: string | null;
+  supportingEvidence?: Array<Record<string, any>>;
+  evidenceStrength?: number;
+  creatorFitScore?: number;
+  outcomeStatus?: string;
 };
+

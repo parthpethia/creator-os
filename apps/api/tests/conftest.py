@@ -39,7 +39,6 @@ def reset_in_memory_stores():
     except Exception:
         pass
 
-
     try:
         from app.repos.publication_receipts_repo import _in_memory_receipts_store
         _in_memory_receipts_store.clear()
@@ -117,5 +116,32 @@ def reset_in_memory_stores():
     except Exception:
         pass
 
+    try:
+        from app.repos.evidence_repo import EvidenceRepository
+        EvidenceRepository.clear_memory_store()
+    except Exception:
+        pass
 
+    try:
+        from app.repos.pattern_repo import PatternRepository
+        PatternRepository.clear_memory_store()
+    except Exception:
+        pass
 
+    try:
+        from app.repos.learning_proposal_repo import LearningProposalRepository
+        LearningProposalRepository.clear_memory_store()
+    except Exception:
+        pass
+
+    try:
+        from app.repos.idea_feedback_repo import IdeaFeedbackRepository
+        IdeaFeedbackRepository.clear_memory_store()
+    except Exception:
+        pass
+
+    try:
+        from app.repos.creator_learning_runs_repo import CreatorLearningRunsRepository
+        CreatorLearningRunsRepository.clear_memory_store()
+    except Exception:
+        pass

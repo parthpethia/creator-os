@@ -58,6 +58,7 @@ class CreatorProfilesRepository:
             updated_at=row["updated_at"],
         )
 
+    # In-memory store used only as fallback for unit tests and offline fixtures
     _version_store: dict[str, list[dict]] = {}
 
     async def save_new_version(
@@ -67,10 +68,27 @@ class CreatorProfilesRepository:
     ) -> CreatorProfileOut:
         self.db.ensure_user_row(user_id=user_id)
         u_key = str(user_id)
-        if u_key not in self._version_store:
-            self._version_store[u_key] = []
 
-        next_version = len(self._version_store[u_key]) + 1
+        # Determine next version number from Postgres first
+        next_version = 1
+        try:
+            res = (
+                self.db.client.table("creator_dna_versions")
+                .select("version")
+                .eq("user_id", u_key)
+                .order("version", desc=True)
+                .limit(1)
+                .execute()
+            )
+            rows = self.db.ensure_data(res, "")
+            if rows and len(rows) > 0:
+                next_version = int(rows[0].get("version", 0)) + 1
+            elif u_key in self._version_store and self._version_store[u_key]:
+                next_version = len(self._version_store[u_key]) + 1
+        except Exception:
+            if u_key in self._version_store and self._version_store[u_key]:
+                next_version = len(self._version_store[u_key]) + 1
+
         profile.profile_version = next_version
 
         payload = {
@@ -84,7 +102,7 @@ class CreatorProfilesRepository:
             "profile_version": next_version,
         }
 
-        # Store version record locally
+        # Store version record locally for fallback
         from datetime import datetime, timezone
         import uuid
         now_str = datetime.now(timezone.utc).isoformat()
@@ -103,7 +121,32 @@ class CreatorProfilesRepository:
             "updated_at": now_str,
         }
 
+        if u_key not in self._version_store:
+            self._version_store[u_key] = []
         self._version_store[u_key].append(ver_record)
+
+        # Persist to creator_dna_versions table
+        try:
+            dna_ver_payload = {
+                "id": ver_id,
+                "user_id": u_key,
+                "version": next_version,
+                "tone": profile.tone,
+                "voice": profile.tone,
+                "content_pillars": profile.content_pillars,
+                "hook_patterns": profile.hook_style_patterns,
+                "pacing": profile.pacing,
+                "cta_patterns": [profile.cta_style] if profile.cta_style else [],
+                "audience": "General",
+                "brand_rules": getattr(profile, "brand_rules", []),
+                "avoid_words": getattr(profile, "avoid_words", []),
+                "preferred_words": getattr(profile, "preferred_words", []),
+                "confidence": min(100, max(0, profile.confidence_score)),
+                "created_at": now_str,
+            }
+            self.db.client.table("creator_dna_versions").insert(dna_ver_payload).execute()
+        except Exception:
+            pass
 
         try:
             response = (
@@ -127,10 +170,56 @@ class CreatorProfilesRepository:
 
     async def list_versions(self, user_id: UUID) -> list[dict]:
         u_key = str(user_id)
+        # Query Postgres first
+        try:
+            response = (
+                self.db.client.table("creator_dna_versions")
+                .select("*")
+                .eq("user_id", u_key)
+                .order("version", desc=False)
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to fetch DNA versions")
+            if rows:
+                return rows
+        except Exception:
+            pass
         return self._version_store.get(u_key, [])
 
     async def get_version(self, user_id: UUID, version: int) -> CreatorProfileOut | None:
         u_key = str(user_id)
+        # Query Postgres first
+        try:
+            response = (
+                self.db.client.table("creator_dna_versions")
+                .select("*")
+                .eq("user_id", u_key)
+                .eq("version", version)
+                .limit(1)
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to fetch DNA version")
+            if rows:
+                row = rows[0]
+                # Map creator_dna_versions schema to CreatorProfileOut
+                from datetime import datetime, timezone
+                now_iso = datetime.now(timezone.utc).isoformat()
+                profile_payload = {
+                    "id": row.get("id"),
+                    "user_id": row.get("user_id"),
+                    "tone_summary": f"Voice: {row.get('tone', 'Natural')}\nContent Pillars: {', '.join(row.get('content_pillars') or [])}\nHook Patterns: {', '.join(row.get('hook_patterns') or [])}",
+                    "hook_style": (row.get("hook_patterns") or ["Direct"])[0],
+                    "pacing_style": row.get("pacing") or "balanced",
+                    "cta_behavior": (row.get("cta_patterns") or ["soft"])[0],
+                    "dna_confidence_score": row.get("confidence", 85),
+                    "profile_version": row.get("version", version),
+                    "created_at": row.get("created_at", now_iso),
+                    "updated_at": row.get("created_at", now_iso),
+                }
+                return self._to_schema(profile_payload)
+        except Exception:
+            pass
+
         versions = self._version_store.get(u_key, [])
         for v in versions:
             if v.get("profile_version") == version:
@@ -139,22 +228,28 @@ class CreatorProfilesRepository:
 
     async def get_by_user(self, user_id: UUID) -> CreatorProfileOut | None:
         u_key = str(user_id)
+        # Query Postgres first as canonical state
+        try:
+            response = (
+                self.db.client.table("creator_profiles")
+                .select("*")
+                .eq("user_id", u_key)
+                .order("updated_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            rows = self.db.ensure_data(response, "Failed to fetch creator profile")
+            if rows:
+                return self._to_schema(rows[0])
+        except Exception:
+            pass
+
+        # Fallback to local memory cache for offline tests
         if u_key in self._version_store and self._version_store[u_key]:
             latest_v = self._version_store[u_key][-1]
             return self._to_schema(latest_v)
 
-        response = (
-            self.db.client.table("creator_profiles")
-            .select("*")
-            .eq("user_id", str(user_id))
-            .order("updated_at", desc=True)
-            .limit(1)
-            .execute()
-        )
-        rows = self.db.ensure_data(response, "Failed to fetch creator profile")
-        if not rows:
-            return None
-        return self._to_schema(rows[0])
+        return None
 
     async def get_latest(self, user_id: UUID) -> CreatorProfileOut | None:
         return await self.get_by_user(user_id=user_id)

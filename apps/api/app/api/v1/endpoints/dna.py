@@ -87,3 +87,158 @@ async def get_dna_version(
         )
     return {"version": version, "profile": profile}
 
+
+# --- Creator DNA v2 & Intelligence Endpoints ---
+
+from app.schemas.creator_intelligence import DNAIntelligenceOverview
+from app.services.factory import (
+    creator_learning_service,
+    evidence_repo,
+    pattern_repo,
+    learning_proposal_repo,
+    creator_learning_runs_repo,
+)
+
+
+@router.get("", response_model=DNAIntelligenceOverview)
+@router.get("/", response_model=DNAIntelligenceOverview, include_in_schema=False)
+async def get_dna_overview(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> DNAIntelligenceOverview:
+    """Comprehensive Creator DNA v2: Declared Identity + Observed Behavior + Evidence + Proposals."""
+    profile = await dna_service.get_latest(user_id=user_id)
+    declared = {
+        "tone": profile.tone if profile else "Unknown",
+        "hook_style": profile.hook_style if profile else "Unknown",
+        "content_pillars": profile.content_pillars if profile else [],
+        "brand_rules": getattr(profile, "brand_rules", []) if profile else [],
+        "avoid_words": getattr(profile, "avoid_words", []) if profile else [],
+        "preferred_words": getattr(profile, "preferred_words", []) if profile else [],
+        "strategic_strengths": profile.strategic_strengths if profile else [],
+        "opportunity_gaps": profile.opportunity_gaps if profile else [],
+    }
+
+    # Fetch patterns
+    all_patterns = await pattern_repo.list_by_user(user_id=user_id)
+    working = [p for p in all_patterns if p.get("direction") == "POSITIVE"]
+    weak = [p for p in all_patterns if p.get("direction") == "NEGATIVE"]
+    emerging = [p for p in all_patterns if p.get("status") == "EMERGING"]
+
+    # Active strategy derived from high-confidence patterns
+    active_strategy = []
+    for w in working:
+        active_strategy.append({
+            "type": "RECOMMENDATION",
+            "action": f"Prioritize {w.get('statement')}",
+            "confidence": w.get("confidence", 0.5),
+            "evidence_count": w.get("observation_count", 0),
+        })
+    for wk in weak:
+        active_strategy.append({
+            "type": "GUARDRAIL",
+            "action": f"Avoid {wk.get('statement')}",
+            "confidence": wk.get("confidence", 0.5),
+            "evidence_count": wk.get("observation_count", 0),
+        })
+
+    # Proposals
+    proposals = await learning_proposal_repo.list_by_user(user_id=user_id, status="PENDING")
+    evidence_count = await evidence_repo.count_by_user(user_id=user_id)
+    recent_runs = await creator_learning_runs_repo.list_by_user(user_id=user_id, limit=5)
+
+    return DNAIntelligenceOverview(
+        declared_identity=declared,
+        observed_behavior={
+            "total_patterns_tracked": len(all_patterns),
+            "working_patterns_count": len(working),
+            "weak_patterns_count": len(weak),
+            "status": "Active Intelligence",
+        },
+        working_patterns=working,
+        weak_patterns=weak,
+        emerging_patterns=emerging,
+        active_strategy=active_strategy,
+        learning_proposals=proposals,
+        dna_confidence_score=profile.confidence_score if profile else 50,
+        profile_version=profile.profile_version if profile else 1,
+        total_evidence_count=evidence_count,
+        recent_runs=recent_runs,
+    )
+
+
+@router.get("/patterns")
+async def list_patterns(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+    status: str | None = None,
+    direction: str | None = None,
+):
+    """List detected patterns for this creator with underlying evidence count."""
+    return await pattern_repo.list_by_user(user_id=user_id, status=status, direction=direction)
+
+
+@router.get("/evidence")
+async def list_evidence(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+    metric: str | None = None,
+    limit: int = 100,
+):
+    """List evidence observations comparing content to creator baselines."""
+    return await evidence_repo.list_by_user(user_id=user_id, metric=metric, limit=limit)
+
+
+@router.get("/proposals")
+async def list_proposals(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+    status: str | None = None,
+):
+    """List pending or historical learning proposals."""
+    return await learning_proposal_repo.list_by_user(user_id=user_id, status=status)
+
+
+@router.post("/proposals/{proposal_id}/approve")
+async def approve_proposal(
+    proposal_id: str,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Approve a learning proposal and persist a new Creator DNA version."""
+    result = await creator_learning_service.approve_proposal(user_id=user_id, proposal_id=proposal_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Proposal {proposal_id} not found or already reviewed",
+        )
+    return result
+
+
+@router.post("/proposals/{proposal_id}/dismiss")
+@router.post("/proposals/{proposal_id}/reject", include_in_schema=False)
+async def dismiss_proposal(
+    proposal_id: str,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Dismiss a learning proposal without modifying DNA."""
+    result = await creator_learning_service.dismiss_proposal(user_id=user_id, proposal_id=proposal_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Proposal {proposal_id} not found",
+        )
+    return result
+
+
+@router.get("/learning")
+async def get_learning_history(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Fetch history of learning runs."""
+    return await creator_learning_runs_repo.list_by_user(user_id=user_id)
+
+
+@router.post("/learning/run")
+async def run_learning(
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Trigger an on-demand learning loop to evaluate performance snapshots into DNA."""
+    return await creator_learning_service.run_learning_loop(user_id=user_id)
+
+

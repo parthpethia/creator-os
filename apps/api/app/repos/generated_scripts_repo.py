@@ -48,9 +48,15 @@ class GeneratedScriptsRepository:
         except Exception:
             return script
 
-    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[GeneratedScriptOut]:
+    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[Any]:
         u_key = str(user_id)
-        mem_matches = [s for s in self._in_memory_store.values() if str(s.user_id) == u_key]
+        mem_matches = []
+        for val in self._in_memory_store.values():
+            items = val if isinstance(val, list) else [val]
+            for s in items:
+                s_uid = str(getattr(s, "user_id", s.get("user_id") if isinstance(s, dict) else ""))
+                if s_uid == u_key:
+                    mem_matches.append(s)
         if mem_matches:
             return mem_matches[:limit]
 
@@ -67,6 +73,9 @@ class GeneratedScriptsRepository:
             return [self._to_schema(row) for row in rows]
         except Exception:
             return mem_matches[:limit]
+
+    async def list_by_user(self, user_id: UUID, limit: int = 100) -> list[Any]:
+        return await self.list_latest_by_user(user_id=user_id, limit=limit)
 
     async def save_draft(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
         s_key = str(script.id)

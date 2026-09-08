@@ -110,6 +110,71 @@ export type IdeaOut = EntityBase & {
   strategic_value_score: number;
   is_saved?: boolean;
   scores?: IdeaScoreBreakdown;
+  why_this_creator?: string | null;
+  why_now?: string | null;
+  supporting_evidence?: Array<Record<string, any>>;
+  risks?: string[];
+  novelty_score?: number;
+  creator_fit_score?: number;
+  evidence_strength?: number;
+  outcome_status?: string;
+};
+
+export type CreatorPatternOut = EntityBase & {
+  user_id: UUID;
+  pattern_type: string;
+  pattern_key: string;
+  statement: string;
+  direction: "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+  strength: number;
+  confidence: number;
+  observation_count: number;
+  status: "EMERGING" | "OBSERVED" | "STRONG" | "DISPUTED" | "WEAKENING" | "REJECTED";
+  evidence_ids?: string[];
+  source_content_ids?: string[];
+  platform?: string;
+  first_observed_at?: string;
+  last_observed_at?: string;
+  metadata?: Record<string, any>;
+};
+
+export type LearningProposalOut = EntityBase & {
+  user_id: UUID;
+  pattern_id?: string | null;
+  proposal_text: string;
+  suggested_action: string;
+  status: "PENDING" | "APPROVED" | "DISMISSED";
+  evidence_summary: Record<string, any>;
+  reviewed_at?: string | null;
+};
+
+export type EvidenceOut = EntityBase & {
+  user_id: UUID;
+  source_type: string;
+  source_id: string;
+  metric: string;
+  metric_value: number;
+  baseline_value: number;
+  comparison_value?: number | null;
+  relative_delta: number;
+  observation_count: number;
+  time_window?: string | null;
+  platform: string;
+  metadata: Record<string, any>;
+};
+
+export type DNAIntelligenceOverview = {
+  declared_identity: Record<string, any>;
+  observed_behavior: Record<string, any>;
+  working_patterns: CreatorPatternOut[];
+  weak_patterns: CreatorPatternOut[];
+  emerging_patterns: CreatorPatternOut[];
+  active_strategy: Array<{ type: string; action: string; confidence: number; evidence_count: number }>;
+  learning_proposals: LearningProposalOut[];
+  dna_confidence_score: number;
+  profile_version: number;
+  total_evidence_count: number;
+  recent_runs: any[];
 };
 
 export type CustomIdeaRequest = {

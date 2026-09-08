@@ -15,10 +15,11 @@ import {
   Layers,
   BarChart3,
   Repeat,
+  RefreshCw,
 } from "lucide-react";
 
 import { useUserContext } from "../../../lib/auth/user-context";
-import { listScripts, type GeneratedScriptOut } from "../../../lib/api";
+import { listScripts, getDNAOverview, type GeneratedScriptOut, type CreatorPatternOut } from "../../../lib/api";
 import { InsightCard, type CreatorOSInsight } from "../../../components/dashboard/insight-card";
 import {
   getAnalyticsOverview,
@@ -59,6 +60,7 @@ export default function PerformancePage() {
   // -- Fetch real analytics overview from connected platforms --
   const [analyticsOverview, setAnalyticsOverview] = useState<AnalyticsOverview | null>(null);
   const [apiInsights, setApiInsights] = useState<PerformanceInsight[]>([]);
+  const [patterns, setPatterns] = useState<CreatorPatternOut[]>([]);
 
   useEffect(() => {
     if (!userId || !authToken) return;
@@ -71,7 +73,13 @@ export default function PerformancePage() {
     getPerformanceInsights({ status: "pending", limit: 5 }, opts)
       .then((data) => setApiInsights(data))
       .catch(() => {});
+
+    getDNAOverview(opts)
+      .then((data) => setPatterns([...(data?.working_patterns || []), ...(data?.emerging_patterns || [])]))
+      .catch(() => {});
   }, [userId, authToken]);
+
+  const positivePatterns = useMemo(() => patterns.filter((p) => p.direction === "POSITIVE"), [patterns]);
 
   // Use real analytics data if available, otherwise show script-based data
   const hasRealAnalytics = analyticsOverview?.has_data ?? false;
@@ -176,20 +184,22 @@ export default function PerformancePage() {
         <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-cyan-500/15 blur-3xl" />
 
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">
-              The Compounding Moat Narrative
-            </span>
-            <h2 className="text-xl font-bold text-white md:text-2xl mt-0.5">
-              Performance &rarr; Strategy Feedback Loop
-            </h2>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl border border-cyan-400/30 bg-cyan-400/10 p-2 text-cyan-300">
+              <RefreshCw className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">The Continuous Learning Loop</h3>
+              <p className="text-xs text-slate-400">
+                Every video you publish trains your Creator DNA to generate better scripts
+              </p>
+            </div>
           </div>
-          <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-3 py-1 text-xs font-bold text-indigo-200">
-            Continuous Closed Loop
+          <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+            Active
           </span>
         </div>
 
-        {/* Visual Step-by-Step Flowchart */}
         <div className="mt-8 grid gap-3 sm:grid-cols-5 text-center">
           <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4 space-y-2">
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300">
@@ -217,7 +227,7 @@ export default function PerformancePage() {
             </span>
             <h4 className="font-bold text-emerald-300 text-sm">PATTERN DETECTED</h4>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Question-based hooks outperform statements by 31%.
+              Statistical patterns identified relative to your personal baseline.
             </p>
           </div>
 
@@ -253,57 +263,40 @@ export default function PerformancePage() {
           </div>
 
           <div className="space-y-3 text-xs">
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3.5 flex items-start justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400">Best Hook Style</p>
-                <p className="text-sm font-semibold text-white mt-0.5">
-                  Question + Immediate Consequence
+            {positivePatterns.length > 0 ? (
+              positivePatterns.slice(0, 4).map((p, idx) => {
+                const liftPct = Math.round((p.strength - 1) * 100);
+                const liftText = liftPct > 0 ? `+${liftPct}% Lift` : `${p.strength.toFixed(1)}x`;
+                return (
+                  <div
+                    key={p.id || idx}
+                    className="rounded-xl border border-white/5 bg-slate-900/60 p-3.5 flex items-start justify-between"
+                  >
+                    <div>
+                      <p className="text-[10px] uppercase font-bold text-slate-400">
+                        {p.pattern_type.replace(/_/g, " ")} Pattern
+                      </p>
+                      <p className="text-sm font-semibold text-white mt-0.5 capitalize">
+                        {p.pattern_key.replace(/_/g, " ")}
+                      </p>
+                      <p className="text-slate-400 mt-1">
+                        {p.statement || `${p.observation_count} observations (${Math.round(p.confidence * 100)}% confidence)`}
+                      </p>
+                    </div>
+                    <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-emerald-300 font-bold text-[10px] whitespace-nowrap ml-2">
+                      {liftText}
+                    </span>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="rounded-xl border border-white/5 bg-slate-900/60 p-6 text-center">
+                <p className="text-sm font-semibold text-slate-300">No validated positive patterns yet</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Publish scripts and connect your accounts to let CreatorOS extract what drives retention and views.
                 </p>
-                <p className="text-slate-400 mt-1">7 of top 10 videos open with this format</p>
               </div>
-              <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-emerald-300 font-bold text-[10px]">
-                +31% Retention
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3.5 flex items-start justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400">Best Topic Pillar</p>
-                <p className="text-sm font-semibold text-white mt-0.5">
-                  AI Coding Tools &amp; Architecture
-                </p>
-                <p className="text-slate-400 mt-1">Highest comment density and viewer saves</p>
-              </div>
-              <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-cyan-300 font-bold text-[10px]">
-                Top Conversion
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3.5 flex items-start justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400">Best Format</p>
-                <p className="text-sm font-semibold text-white mt-0.5">
-                  3-Step Numbered Framework (60s)
-                </p>
-                <p className="text-slate-400 mt-1">1.8x higher average completion rate</p>
-              </div>
-              <span className="rounded-md border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-indigo-300 font-bold text-[10px]">
-                1.8x Yield
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-white/5 bg-slate-900/60 p-3.5 flex items-start justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400">Optimal Cadence</p>
-                <p className="text-sm font-semibold text-white mt-0.5">
-                  Tuesday &amp; Thursday 10:00 AM EST
-                </p>
-                <p className="text-slate-400 mt-1">Initial 2-hour velocity is 44% higher</p>
-              </div>
-              <span className="rounded-md border border-purple-400/30 bg-purple-500/10 px-2 py-0.5 text-purple-300 font-bold text-[10px]">
-                Peak Timing
-              </span>
-            </div>
+            )}
           </div>
         </section>
 

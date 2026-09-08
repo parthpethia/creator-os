@@ -61,3 +61,40 @@ export async function regenerateSimilarIdea(
     options,
   });
 }
+
+export async function recordIdeaFeedback(
+  ideaId: string,
+  action: string,
+  notes?: string,
+  options?: ApiClientOptions,
+): Promise<any> {
+  return apiRequest({
+    method: "POST",
+    path: `/api/v1/ideas/${ideaId}/feedback`,
+    body: { idea_id: ideaId, action, notes },
+    options,
+  });
+}
+
+export async function getIdeaEvidence(
+  ideaId: string,
+  options?: ApiClientOptions,
+): Promise<any> {
+  return apiRequest({
+    method: "GET",
+    path: `/api/v1/ideas/${ideaId}/evidence`,
+    options,
+  });
+}
+
+export async function getIdeaAttribution(
+  ideaId: string,
+  options?: ApiClientOptions,
+): Promise<any> {
+  return apiRequest({
+    method: "GET",
+    path: `/api/v1/ideas/${ideaId}/attribution`,
+    options,
+  });
+}
+

@@ -73,3 +73,66 @@ async def regenerate_similar_idea(
 ) -> IdeaOut:
     """Generate a fresh strategic angle on an existing idea."""
     return await ideas_service.regenerate_similar(user_id=user_id, idea_id=idea_id)
+
+
+# --- Idea Intelligence & Feedback Endpoints ---
+
+from app.schemas.creator_intelligence import IdeaFeedbackRequest, IdeaFeedbackOut
+from app.services.factory import idea_feedback_repo, attribution_service
+
+
+@router.post("/{idea_id}/feedback", response_model=IdeaFeedbackOut)
+async def record_idea_feedback(
+    idea_id: str,
+    payload: IdeaFeedbackRequest,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> IdeaFeedbackOut:
+    """Record creator feedback (SAVE, REJECT, NOT_MY_STYLE, MORE_LIKE_THIS, etc.) to train future recommendations."""
+    record = await idea_feedback_repo.record_feedback(
+        user_id=user_id,
+        idea_id=idea_id,
+        action=payload.action,
+        notes=payload.notes,
+    )
+    return IdeaFeedbackOut(
+        id=record["id"],
+        user_id=user_id,
+        idea_id=record["idea_id"],
+        action=record["action"],
+        notes=record.get("notes"),
+        created_at=record["created_at"],
+    )
+
+
+@router.get("/{idea_id}/evidence")
+async def get_idea_evidence(
+    idea_id: str,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Retrieve supporting evidence and performance metrics behind an idea recommendation."""
+    chain = await attribution_service.get_attribution_chain(user_id=user_id, idea_id=idea_id)
+    idea = chain.get("idea")
+    if not idea:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Idea {idea_id} not found",
+        )
+    return {
+        "idea_id": idea_id,
+        "topic_title": idea.get("topic_title"),
+        "why_this_creator": idea.get("why_this_creator"),
+        "why_now": idea.get("why_now"),
+        "supporting_evidence": idea.get("supporting_evidence", []),
+        "evidence_strength": idea.get("evidence_strength", 1.0),
+        "creator_fit_score": idea.get("creator_fit_score", 85),
+    }
+
+
+@router.get("/{idea_id}/attribution")
+async def get_idea_attribution(
+    idea_id: str,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+):
+    """Retrieve full traceable attribution chain: Idea -> Script -> Social Content -> Performance Snapshots."""
+    return await attribution_service.get_attribution_chain(user_id=user_id, idea_id=idea_id)
+

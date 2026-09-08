@@ -1,7 +1,27 @@
 export { ApiError, apiRequest, type ApiClientOptions } from "./client";
 export { uploadScripts, generateScript, getLatestScript, saveDraftScript, publishScript, rewriteSection, auditScript, getScriptById, updateScript, listScripts } from "./scripts";
-export { analyzeCreatorDNA, getLatestDNA, updateCreatorDNA } from "./dna";
-export { generateIdeas, getLatestIdeas, saveIdea, createCustomIdea, regenerateSimilarIdea } from "./ideas";
+export {
+  analyzeCreatorDNA,
+  getLatestDNA,
+  updateCreatorDNA,
+  getDNAOverview,
+  listDNAPatterns,
+  listDNAEvidence,
+  listDNAProposals,
+  approveDNAProposal,
+  dismissDNAProposal,
+  runDNALearning,
+} from "./dna";
+export {
+  generateIdeas,
+  getLatestIdeas,
+  saveIdea,
+  createCustomIdea,
+  regenerateSimilarIdea,
+  recordIdeaFeedback,
+  getIdeaEvidence,
+  getIdeaAttribution,
+} from "./ideas";
 export { getVoiceProfile } from "./voice";
 export { analyzeAudience, getLatestAudience } from "./audience";
 export * from "./workspace";

@@ -214,7 +214,10 @@ class ContentPerformanceRepository:
                 query = query.eq("platform", platform.lower())
 
             response = query.order("snapshot_at", desc=True).limit(limit).execute()
-            return response.data or []
+            rows = response.data or []
+            if rows:
+                return rows
+            return [s for s in self._in_memory_snapshots if s.get("user_id") == str(user_id)][:limit]
         except Exception as exc:
             logger.warning("Failed to get latest snapshots for %s: %s", user_id, exc)
             return [s for s in self._in_memory_snapshots if s.get("user_id") == str(user_id)][:limit]
@@ -234,10 +237,13 @@ class ContentPerformanceRepository:
                 .limit(limit)
                 .execute()
             )
-            return response.data or []
+            rows = response.data or []
+            if rows:
+                return rows
+            return [s for s in self._in_memory_snapshots if s.get("social_content_id") == str(social_content_id)][:limit]
         except Exception as exc:
             logger.warning("Failed to get snapshots for content %s: %s", social_content_id, exc)
-            return []
+            return [s for s in self._in_memory_snapshots if s.get("social_content_id") == str(social_content_id)][:limit]
 
     async def get_overview_metrics(
         self,
@@ -340,6 +346,11 @@ class ContentPerformanceRepository:
             rows = response.data or []
             
             if not rows:
+                rows = [s for s in self._in_memory_snapshots if s.get("user_id") == str(user_id)]
+                if platform:
+                    rows = [r for r in rows if r.get("platform") == platform.lower()]
+
+            if not rows:
                 return {}
 
             def _median(values: list[float]) -> float:
@@ -367,7 +378,27 @@ class ContentPerformanceRepository:
             }
         except Exception as exc:
             logger.warning("Failed to calculate baseline for %s: %s", user_id, exc)
-            return {}
+            mem_rows = [s for s in self._in_memory_snapshots if s.get("user_id") == str(user_id)]
+            if platform:
+                mem_rows = [r for r in mem_rows if r.get("platform") == platform.lower()]
+            if not mem_rows:
+                return {}
+            def _median(values: list[float]) -> float:
+                if not values:
+                    return 0.0
+                sorted_v = sorted(values)
+                n = len(sorted_v)
+                if n % 2 == 0:
+                    return (sorted_v[n // 2 - 1] + sorted_v[n // 2]) / 2
+                return sorted_v[n // 2]
+            return {
+                "median_views": _median([r["views"] for r in mem_rows if r.get("views") is not None]),
+                "median_engagement_rate": _median([r["engagement_rate"] for r in mem_rows if r.get("engagement_rate") is not None]),
+                "median_retention": _median([r["avg_view_percentage"] for r in mem_rows if r.get("avg_view_percentage") is not None]),
+                "median_watch_time": _median([r["watch_time_seconds"] for r in mem_rows if r.get("watch_time_seconds") is not None]),
+                "median_performance_score": _median([r["performance_score"] for r in mem_rows if r.get("performance_score") is not None]),
+                "sample_size": len(mem_rows),
+            }
 
     # --- Insights ---
 

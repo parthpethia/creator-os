@@ -314,3 +314,25 @@ async def get_performance_context(
     """Get the structured performance context (used by other AI services)."""
     service = _get_context_service()
     return await service.get_full_context(user_id, platform=platform)
+
+
+# --- Content Attribution ---
+
+from app.schemas.creator_intelligence import ContentAttributionRequest
+from app.services.factory import attribution_service
+
+
+@router.post("/content/{content_id}/attribution")
+async def attribute_content_to_script(
+    content_id: str,
+    payload: ContentAttributionRequest,
+    user_id: UUID = Depends(get_current_user_id),
+):
+    """Link an imported social content item directly to a generated script/idea."""
+    return await attribution_service.link_script_to_social_content(
+        user_id=user_id,
+        script_id=payload.generated_script_id,
+        social_content_id=content_id,
+        attribution_method=payload.attribution_method,
+    )
+

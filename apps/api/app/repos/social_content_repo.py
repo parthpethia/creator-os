@@ -127,6 +127,9 @@ class SocialContentRepository:
                 return response.data[0]
         except Exception as exc:
             logger.warning("Failed to fetch content by ID %s: %s", content_id, exc)
+        for v in self._in_memory_store.values():
+            if str(v.get("id")) == str(content_id):
+                return v
         return None
 
     async def list_by_user(
@@ -157,13 +160,23 @@ class SocialContentRepository:
             
             query = query.order(order_by, desc=order_desc).range(offset, offset + limit - 1)
             response = query.execute()
-            return response.data or []
+            rows = response.data or []
+            if rows:
+                return rows
+            return [
+                v for v in self._in_memory_store.values()
+                if v.get("user_id") == str(user_id)
+            ][:limit]
         except Exception as exc:
             logger.warning("Failed to list content for user %s: %s", user_id, exc)
             return [
                 v for v in self._in_memory_store.values()
                 if v.get("user_id") == str(user_id)
             ][:limit]
+
+    @classmethod
+    def clear_memory_store(cls) -> None:
+        cls._in_memory_store.clear()
 
     async def list_by_account(
         self,

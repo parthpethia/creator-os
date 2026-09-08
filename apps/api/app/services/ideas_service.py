@@ -8,6 +8,7 @@ from app.repos.creator_profiles_repo import CreatorProfilesRepository
 from app.repos.ideas_repo import IdeasRepository
 from app.schemas.ideas import CustomIdeaRequest, IdeaOut
 from app.services.ai_service import AIService
+from app.services.idea_intelligence_service import IdeaIntelligenceService
 
 
 class IdeasService:
@@ -16,10 +17,15 @@ class IdeasService:
         creator_profiles_repo: CreatorProfilesRepository,
         ideas_repo: IdeasRepository,
         ai_service: AIService,
+        intelligence_pipeline: IdeaIntelligenceService | None = None,
     ) -> None:
         self.creator_profiles_repo = creator_profiles_repo
         self.ideas_repo = ideas_repo
         self.ai_service = ai_service
+        self.intelligence_pipeline = intelligence_pipeline or IdeaIntelligenceService(
+            profiles_repo=creator_profiles_repo,
+            ai_service=ai_service,
+        )
 
     def _format_preferences(self, content_style: str | None) -> list[str]:
         if content_style == "short-form":
@@ -267,32 +273,47 @@ class IdeasService:
                 detail="Creator profile not found. Run DNA analysis first.",
             )
 
-        growth = self.generate_growth_ideas(
-            user_id=user_id,
-            profile=profile,
-            platform=platform,
-            niche=niche,
-            content_style=content_style,
-        )
-        authority = self.generate_authority_ideas(
-            user_id=user_id,
-            profile=profile,
-            platform=platform,
-            niche=niche,
-            content_style=content_style,
-        )
-        engagement = self.generate_engagement_ideas(
-            user_id=user_id,
-            profile=profile,
-            platform=platform,
-            niche=niche,
-            content_style=content_style,
-        )
-
-        ranked = self.rank_ideas([*growth, *authority, *engagement], preferred_goal=goal)
         capped_count = max(1, min(count, 20))
-        selected = ranked[:capped_count]
-        persisted = await self.ideas_repo.replace_for_user(user_id=user_id, ideas=selected)
+        # Generate ideas through the live evidence-driven Idea Intelligence Pipeline
+        try:
+            ideas = await self.intelligence_pipeline.generate_ideas(
+                user_id=user_id,
+                profile=profile,
+                count=capped_count,
+                goal=goal,
+                platform=platform,
+                niche=niche,
+                content_style=content_style,
+            )
+        except Exception as exc:
+            logger.warning("Idea intelligence pipeline error: %s, using fallback", exc)
+            ideas = []
+
+        if not ideas:
+            growth = self.generate_growth_ideas(
+                user_id=user_id,
+                profile=profile,
+                platform=platform,
+                niche=niche,
+                content_style=content_style,
+            )
+            authority = self.generate_authority_ideas(
+                user_id=user_id,
+                profile=profile,
+                platform=platform,
+                niche=niche,
+                content_style=content_style,
+            )
+            engagement = self.generate_engagement_ideas(
+                user_id=user_id,
+                profile=profile,
+                platform=platform,
+                niche=niche,
+                content_style=content_style,
+            )
+            ideas = self.rank_ideas([*growth, *authority, *engagement], preferred_goal=goal)[:capped_count]
+
+        persisted = await self.ideas_repo.replace_for_user(user_id=user_id, ideas=ideas)
         best_next_move = persisted[0] if persisted else None
         return persisted, best_next_move
 
@@ -323,6 +344,14 @@ class IdeasService:
 
         import uuid
         idea_id = uuid.uuid4()
+        # Dynamically score custom idea based on profile alignment
+        base_score = 80
+        if profile and profile.content_pillars and any(p.lower() in topic.lower() for p in profile.content_pillars):
+            base_score += 10
+        if req.goal and req.goal.lower() == "authority":
+            base_score += 5
+        strategic_value_score = min(95, base_score)
+
         new_idea = IdeaOut(
             id=idea_id,
             user_id=user_id,
@@ -333,7 +362,7 @@ class IdeasService:
             recommended_format=req.format or "short-form",
             category="Authority",
             strategic_goal=req.goal or "Growth",
-            strategic_value_score=94,
+            strategic_value_score=strategic_value_score,
             is_saved=True,
             generation_source="live",
         )

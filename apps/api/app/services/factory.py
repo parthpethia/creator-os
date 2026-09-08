@@ -139,3 +139,37 @@ brands_repo = commerce_repo
 deals_repo = commerce_repo
 deliverables_repo = commerce_repo
 invoices_repo = commerce_repo
+
+# Creator Intelligence v2 & Learning Loop
+from app.repos.evidence_repo import EvidenceRepository
+from app.repos.pattern_repo import PatternRepository
+from app.repos.learning_proposal_repo import LearningProposalRepository
+from app.repos.idea_feedback_repo import IdeaFeedbackRepository
+from app.repos.creator_learning_runs_repo import CreatorLearningRunsRepository
+from app.services.evidence_engine import EvidenceEngine
+from app.services.creator_learning_service import CreatorLearningService
+from app.services.attribution_service import AttributionService
+
+evidence_repo = EvidenceRepository()
+pattern_repo = PatternRepository()
+learning_proposal_repo = LearningProposalRepository()
+idea_feedback_repo = IdeaFeedbackRepository()
+creator_learning_runs_repo = CreatorLearningRunsRepository()
+
+evidence_engine = EvidenceEngine(
+    evidence_repo=evidence_repo,
+)
+
+creator_learning_service = CreatorLearningService(
+    evidence_engine=evidence_engine,
+    evidence_repo=evidence_repo,
+    pattern_repo=pattern_repo,
+    proposal_repo=learning_proposal_repo,
+    profiles_repo=creator_profiles_repo,
+    runs_repo=creator_learning_runs_repo,
+)
+
+attribution_service = AttributionService(
+    scripts_repo=generated_scripts_repo,
+    ideas_repo=ideas_repo,
+)

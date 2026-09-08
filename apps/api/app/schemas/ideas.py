@@ -35,6 +35,14 @@ class IdeaOut(EntityBase):
     is_saved: bool = False
     scores: IdeaScoreBreakdown = IdeaScoreBreakdown()
     generation_source: str = "live"
+    why_this_creator: str | None = None
+    why_now: str | None = None
+    supporting_evidence: list[dict] = []
+    risks: list[str] = []
+    novelty_score: int = 80
+    creator_fit_score: int = 85
+    evidence_strength: float = 1.0
+    outcome_status: str = "GENERATED"
 
 
 class IdeaSaveRequest(BaseModel):

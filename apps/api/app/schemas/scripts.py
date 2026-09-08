@@ -81,11 +81,14 @@ class GeneratedScriptOut(EntityBase):
     audience_resonance_themes: list[str] = Field(default_factory=list)
     audience_cta_recommendation: str = ""
     audience_confidence: int = 0
-    # Sprint 6: Performance Loop
+    # Sprint 6: Performance Loop & Attribution
     is_published: bool = False
     published_at: datetime | None = None
     performance_confidence: int = 0
     best_performing_pattern_used: str = ""
+    social_content_id: UUID | str | None = None
+    publication_status: str | None = None
+    external_url: str | None = None
 
 
 class ScriptGenerateResponse(BaseModel):

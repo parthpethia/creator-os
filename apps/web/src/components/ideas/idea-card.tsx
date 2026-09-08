@@ -68,14 +68,17 @@ export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProp
     overall_opportunity: idea.strategicValue,
   };
 
-  // Why Now & Why You derived from context or sensible strategic defaults
+  // Why Now & Why You derived from live evidence or strategic defaults
   const whyNowText =
-    idea.category === "Viral"
+    idea.whyNow ||
+    (idea.category === "Viral"
       ? "Accelerating topic momentum across developer and creator communities this week."
-      : "Sustained algorithmic search volume with high evergreen compounding potential.";
+      : "Sustained algorithmic search volume with high evergreen compounding potential.");
 
   const whyYouText =
-    idea.whyFitsDna || "Directly leverages your proven technical authority and conversational pacing.";
+    idea.whyThisCreator ||
+    idea.whyFitsDna ||
+    "Directly leverages your proven technical authority and conversational pacing.";
 
   const angleText = idea.hookAngle || "Open with a contrarian observation that reframes the topic.";
 
@@ -129,6 +132,13 @@ export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProp
 
       {/* STRATEGIC BREAKDOWN: WHY NOW, WHY YOU, THE ANGLE, HOW TO EXECUTE */}
       <div className="rounded-2xl border border-white/5 bg-slate-950/70 p-4 text-xs space-y-2.5 leading-relaxed">
+        {idea.supportingEvidence && idea.supportingEvidence.length > 0 && (
+          <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-2 text-[11px] text-emerald-200">
+            <span className="font-bold text-emerald-300">✓ VERIFIED EVIDENCE: </span>
+            <span>{idea.supportingEvidence[0].statement || "Backed by historical content performance."}</span>
+          </div>
+        )}
+
         <div>
           <span className="font-bold text-cyan-300 uppercase tracking-wider text-[10px]">WHY NOW: </span>
           <span className="text-slate-300">{whyNowText}</span>
