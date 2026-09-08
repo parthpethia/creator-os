@@ -1,0 +1,9 @@
+# Ignore Python backend and virtual environments for Vercel Web deployments
+apps/api/
+infra/
+tests/
+docs/
+.venv/
+__pycache__/
+*.pyc
+.git/

@@ -2,6 +2,7 @@
   "name": "creator-os",
   "private": true,
   "scripts": {
+    "build": "pnpm --filter creatoros-web build",
     "web": "pnpm --filter creatoros-web dev",
     "web:build": "pnpm --filter creatoros-web build",
     "api": "cd apps/api && python run.py",
