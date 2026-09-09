@@ -35,7 +35,10 @@ class Settings:
 
         self.cors_allowed_origins = [
             origin.strip()
-            for origin in getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+            for origin in getenv(
+                "CORS_ALLOWED_ORIGINS",
+                "http://localhost:3000,https://creatoros.pethiya.com",
+            ).split(",")
             if origin.strip()
         ]
 
@@ -106,13 +109,23 @@ class Settings:
         ).lower() == "true"
 
         # --- Sprint 8: Agent Orchestration ---
-        self.redis_url = getenv("REDIS_URL", "redis://localhost:6379/0")
-        self.celery_broker_url = getenv("CELERY_BROKER_URL", getenv("REDIS_URL", "redis://localhost:6379/0"))
-        self.celery_result_backend = getenv("CELERY_RESULT_BACKEND", getenv("REDIS_URL", "redis://localhost:6379/0"))
+        self.redis_url = (
+            getenv("REDIS_URL")
+            or getenv("REDIS_PRIVATE_URL")
+            or getenv("REDIS_PUBLIC_URL")
+            or "redis://localhost:6379/0"
+        )
+        self.celery_broker_url = getenv("CELERY_BROKER_URL", self.redis_url)
+        self.celery_result_backend = getenv("CELERY_RESULT_BACKEND", self.redis_url)
 
         # Vector memory
         self.vector_store_provider = getenv("VECTOR_STORE_PROVIDER", "pgvector")  # pgvector or external
-        self.pgvector_connection_string = getenv("PGVECTOR_CONNECTION_STRING", "")
+        self.pgvector_connection_string = (
+            getenv("PGVECTOR_CONNECTION_STRING")
+            or getenv("DATABASE_URL")
+            or getenv("DATABASE_PUBLIC_URL")
+            or ""
+        )
         self.external_vector_url = getenv("EXTERNAL_VECTOR_URL", "")
         self.external_vector_api_key = getenv("EXTERNAL_VECTOR_API_KEY", "")
 

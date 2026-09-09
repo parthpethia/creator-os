@@ -20,6 +20,9 @@ import {
   ChevronDown,
 } from "lucide-react";
 
+import { Logo } from "../components/brand/logo";
+import { ThemeToggle } from "../components/brand/theme-toggle";
+
 export default function HomePage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [interactiveHookFixed, setInteractiveHookFixed] = useState(false);
@@ -44,56 +47,51 @@ export default function HomePage() {
   ];
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100 selection:bg-cyan-500/30">
-      {/* Dynamic Background Gradients */}
-      <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-[-14rem] h-[44rem] w-[50rem] -translate-x-1/2 rounded-full bg-cyan-500/15 blur-[120px]" />
-        <div className="absolute right-[-8rem] top-[14rem] h-[28rem] w-[28rem] rounded-full bg-indigo-500/15 blur-[100px]" />
+    <main className="relative min-h-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
+      {/* Background ambient lighting */}
+      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute left-1/2 top-[-14rem] h-[44rem] w-[50rem] -translate-x-1/2 rounded-full bg-cyan-500/10 dark:bg-cyan-500/15 blur-[120px]" />
+        <div className="absolute right-[-8rem] top-[14rem] h-[28rem] w-[28rem] rounded-full bg-indigo-500/10 dark:bg-indigo-500/15 blur-[100px]" />
         <div className="absolute left-[-10rem] top-[36rem] h-[26rem] w-[26rem] rounded-full bg-fuchsia-500/10 blur-[100px]" />
         <div className="absolute right-[-4rem] top-[80rem] h-[32rem] w-[32rem] rounded-full bg-cyan-600/10 blur-[120px]" />
       </div>
 
       {/* Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/80 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-cyan-400 to-indigo-500 font-bold text-slate-950 shadow-md shadow-cyan-500/20">
-              C
-            </div>
-            <span className="text-lg font-bold tracking-tight text-white">CreatorOS</span>
-            <span className="hidden rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300 sm:inline-block">
-              Free-First AI
-            </span>
+            <Logo asLink href="/" height={46} showBadge badgeText="Free-First AI" priority />
           </div>
 
-          <div className="hidden items-center gap-6 text-sm font-medium text-slate-300 md:flex">
-            <a href="#creator-dna" className="transition hover:text-white">
+          <div className="hidden items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300 md:flex">
+            <a href="#creator-dna" className="transition hover:text-slate-950 dark:hover:text-white">
               Creator DNA
             </a>
-            <a href="#opportunity" className="transition hover:text-white">
+            <a href="#opportunity" className="transition hover:text-slate-950 dark:hover:text-white">
               Opportunities
             </a>
-            <a href="#script-studio" className="transition hover:text-white">
+            <a href="#script-studio" className="transition hover:text-slate-950 dark:hover:text-white">
               Script Studio
             </a>
-            <a href="#closed-loop" className="transition hover:text-white">
+            <a href="#closed-loop" className="transition hover:text-slate-950 dark:hover:text-white">
               Closed Loop
             </a>
-            <a href="#faq" className="transition hover:text-white">
+            <a href="#faq" className="transition hover:text-slate-950 dark:hover:text-white">
               FAQ
             </a>
           </div>
 
           <div className="flex items-center gap-3">
+            <ThemeToggle />
             <Link
               href="/dashboard/demo"
-              className="hidden rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20 sm:inline-flex"
+              className="hidden rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-200 transition hover:bg-indigo-500/20 sm:inline-flex"
             >
               5-Min VC Demo
             </Link>
             <Link
               href="/auth/signup"
-              className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-slate-950 shadow transition hover:bg-slate-200"
+              className="rounded-xl bg-cyan-400 dark:bg-white px-4 py-2 text-xs font-semibold text-slate-950 shadow transition hover:opacity-90"
             >
               Start Free
             </Link>
@@ -702,17 +700,18 @@ export default function HomePage() {
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-white/10 py-8 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200/80 dark:border-white/10 py-8 text-center text-xs text-slate-500">
         <div className="mx-auto max-w-6xl px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2 font-bold text-slate-400">
-            <span>CreatorOS &copy; {new Date().getFullYear()}</span>
-            <span>&middot;</span>
-            <span>AI-Native Creator Operating System</span>
+          <div className="flex items-center gap-3 font-medium text-slate-600 dark:text-slate-400">
+            <Logo asLink href="/" height={32} />
+            <span className="hidden sm:inline">&middot;</span>
+            <span className="hidden sm:inline">AI-Native Creator Operating System &copy; {new Date().getFullYear()}</span>
           </div>
-          <div className="flex items-center gap-4 text-slate-400">
-            <Link href="/dashboard/demo" className="hover:text-white">VC Demo Mode</Link>
-            <Link href="/auth/signup" className="hover:text-white">Free Sign Up</Link>
-            <Link href="/auth/login" className="hover:text-white">Sign In</Link>
+          <div className="flex items-center gap-4 text-slate-600 dark:text-slate-400">
+            <ThemeToggle />
+            <Link href="/dashboard/demo" className="hover:text-slate-950 dark:hover:text-white">VC Demo Mode</Link>
+            <Link href="/auth/signup" className="hover:text-slate-950 dark:hover:text-white">Free Sign Up</Link>
+            <Link href="/auth/login" className="hover:text-slate-950 dark:hover:text-white">Sign In</Link>
           </div>
         </div>
       </footer>

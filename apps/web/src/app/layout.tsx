@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 
 import { UserContextProvider } from "../lib/auth/user-context";
+import { ThemeProvider } from "../lib/theme/theme-context";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -19,6 +20,14 @@ export const metadata: Metadata = {
   description:
     "Upload your past content, discover better ideas, and generate scripts in your voice. CreatorOS is your AI-powered operating system for strategic content creation.",
   keywords: ["creator tools", "AI scripts", "content strategy", "creator DNA", "script generation"],
+  icons: {
+    icon: [
+      { url: "/logo-light.png", media: "(prefers-color-scheme: light)" },
+      { url: "/logo-dark.png", media: "(prefers-color-scheme: dark)" },
+    ],
+    shortcut: "/logo-dark.png",
+    apple: "/logo-dark.png",
+  },
   openGraph: {
     title: "CreatorOS — AI Operating System for Content Creation",
     description:
@@ -34,9 +43,30 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var saved = localStorage.getItem('creatoros_theme') || 'dark';
+                  var resolved = saved;
+                  if (saved === 'system') {
+                    resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+                  }
+                  document.documentElement.classList.add(resolved);
+                  document.documentElement.style.colorScheme = resolved;
+                } catch (e) {}
+              })();
+            `,
+          }}
+        />
+      </head>
       <body>
-        <UserContextProvider>{children}</UserContextProvider>
+        <ThemeProvider>
+          <UserContextProvider>{children}</UserContextProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

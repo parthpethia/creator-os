@@ -9,6 +9,7 @@ import { useUserContext } from "../../lib/auth/user-context";
 import { useWorkspaceState } from "../../lib/hooks/useWorkspaceState";
 import { getContinuityJson, getContinuityString } from "../../lib/continuity/storage";
 import { dashboardNavItems } from "./dashboard-nav";
+import { Logo } from "../brand/logo";
 
 export function DashboardSidebar() {
   const pathname = usePathname();
@@ -71,18 +72,12 @@ export function DashboardSidebar() {
   }, [userId, workspaceState]);
 
   return (
-    <aside className="w-full rounded-3xl border border-white/10 bg-white/[0.04] p-4 lg:w-72 lg:p-5 backdrop-blur-md">
-      <div className="mb-5 border-b border-white/10 pb-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-tr from-cyan-400 to-indigo-500 text-slate-950 font-bold text-xs">
-            C
-          </div>
-          <p className="text-sm font-bold text-white">CreatorOS</p>
-          <span className="ml-auto rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[9px] font-extrabold text-cyan-300">
-            v2.0
-          </span>
+    <aside className="w-full rounded-3xl border border-slate-200/80 bg-white/80 p-4 lg:w-72 lg:p-5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.04] shadow-sm dark:shadow-none transition-colors duration-200">
+      <div className="mb-5 border-b border-slate-200/80 dark:border-white/10 pb-4">
+        <div className="flex items-center justify-between">
+          <Logo asLink href="/dashboard" height={46} showBadge badgeText="v2.0" priority />
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+        <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           The Closed-Loop Content Operating System.
         </p>
       </div>
@@ -96,10 +91,10 @@ export function DashboardSidebar() {
               href={item.href}
               className={`block rounded-2xl border px-3.5 py-2.5 transition ${
                 active
-                  ? "border-cyan-400/40 bg-cyan-400/10 text-white shadow-md shadow-cyan-500/5"
+                  ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-950 dark:text-white font-medium shadow-sm"
                   : item.isSpecial
-                  ? "border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
-                  : "border-transparent text-slate-300 hover:border-white/10 hover:bg-white/5 hover:text-white"
+                  ? "border-amber-400/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+                  : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:border-white/10 dark:hover:bg-white/5 dark:hover:text-white"
               }`}
             >
               <div className="flex items-center justify-between">
@@ -109,36 +104,36 @@ export function DashboardSidebar() {
                     className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
                       item.isSpecial
                         ? "bg-amber-400 text-slate-950"
-                        : "bg-cyan-400/20 text-cyan-300"
+                        : "bg-cyan-400/20 text-cyan-700 dark:text-cyan-300"
                     }`}
                   >
                     {item.badge}
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 text-[11px] text-slate-400 truncate">{item.description}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.description}</p>
             </Link>
           );
         })}
       </nav>
 
       {/* System Readiness Box */}
-      <div className="mt-6 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
+      <div className="mt-6 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-4 dark:border-white/10 dark:bg-slate-900/60">
         <div className="flex items-center justify-between">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             System Readiness
           </p>
-          <span className="text-xs font-extrabold text-emerald-300">
+          <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-300">
             {readiness.readyCount}/{readiness.total}
           </span>
         </div>
-        <div className="mt-2 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+        <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
           <div
             className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-500"
             style={{ width: `${(readiness.readyCount / readiness.total) * 100}%` }}
           />
         </div>
-        <p className="mt-2 text-[11px] text-slate-400 leading-tight">{readiness.nextStep}</p>
+        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 leading-tight">{readiness.nextStep}</p>
       </div>
     </aside>
   );

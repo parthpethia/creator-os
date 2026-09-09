@@ -38,7 +38,10 @@ def _clear_audit_logs():
 
 
 def test_public_endpoints_accessible_without_auth():
-    """Health probes should succeed without auth headers."""
+    """Health probes and root index should succeed without auth headers."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+
     resp = client.get("/health")
     assert resp.status_code == 200
 

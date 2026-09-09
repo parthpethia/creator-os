@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 # Explicit public path allowlist — no exempt routes by omission.
 PUBLIC_PATHS: set[str] = {
+    "/",
     "/health",
     "/healthz",
     "/ready",

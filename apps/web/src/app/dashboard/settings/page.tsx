@@ -14,6 +14,7 @@ import {
   Trash2,
   ExternalLink,
   RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 
 import { useUserContext } from "../../../lib/auth/user-context";
@@ -27,6 +28,8 @@ import {
   disconnectPlatform,
   type SocialConnection,
 } from "../../../lib/api/platforms";
+import { Logo } from "../../../components/brand/logo";
+import { ThemeToggle } from "../../../components/brand/theme-toggle";
 
 const platformOptions = [
   { value: "youtube", label: "YouTube" },
@@ -140,6 +143,8 @@ function ConnectedAccountsTab() {
   const [availablePlatforms, setAvailablePlatforms] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [syncingPlatform, setSyncingPlatform] = useState<string | null>(null);
+  const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadConnections = async () => {
     if (!opts) return;
@@ -161,12 +166,17 @@ function ConnectedAccountsTab() {
 
   const handleConnect = async (platform: string) => {
     if (!opts) return;
+    setConnectingPlatform(platform);
+    setErrorMessage(null);
     try {
       const redirectUri = `${window.location.origin}/api/v1/platforms/${platform}/callback`;
       const resp = await getAuthorizationUrl(platform, redirectUri, opts);
       window.location.href = resp.authorization_url;
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to start OAuth:", err);
+      const msg = err?.message || `Failed to connect ${platform}. Please check backend configuration.`;
+      setErrorMessage(msg);
+      setConnectingPlatform(null);
     }
   };
 
@@ -202,6 +212,22 @@ function ConnectedAccountsTab() {
           Connect your social accounts to import content and pull real performance analytics into CreatorOS.
         </p>
       </div>
+
+      {errorMessage && (
+        <div className="flex items-start justify-between gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" />
+            <span className="leading-relaxed">{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="text-rose-400 hover:text-white shrink-0 font-bold px-1"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center gap-2 py-6 justify-center text-xs text-slate-400">
@@ -293,9 +319,17 @@ function ConnectedAccountsTab() {
                 <button
                   type="button"
                   onClick={() => handleConnect(platform)}
-                  className="rounded-xl bg-white px-3 py-1.5 font-bold text-slate-950 hover:bg-slate-200 shadow transition"
+                  disabled={connectingPlatform === platform}
+                  className="rounded-xl bg-white px-3 py-1.5 font-bold text-slate-950 hover:bg-slate-200 shadow transition disabled:opacity-60 flex items-center gap-1.5"
                 >
-                  Connect
+                  {connectingPlatform === platform ? (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      Connecting...
+                    </>
+                  ) : (
+                    "Connect"
+                  )}
                 </button>
               </div>
             );
@@ -565,6 +599,31 @@ export default function SettingsPage() {
             >
               {isChangingPassword ? "Updating..." : "Update Password"}
             </button>
+          </section>
+
+          <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6 space-y-4 backdrop-blur-md lg:col-span-2">
+            <div>
+              <h3 className="text-base font-bold text-white">Appearance &amp; Theme</h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Customize your workspace visual theme. CreatorOS dynamically adapts logos, typography, and contrast according to your preference.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-white/10">
+              <div className="space-y-1">
+                <span className="text-xs font-semibold text-slate-300">Theme Preference</span>
+                <p className="text-[11px] text-slate-400">Choose between light, dark, or automatic system sync.</p>
+              </div>
+              <ThemeToggle variant="segmented" />
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-white/10">
+              <div className="space-y-1">
+                <span className="text-xs font-semibold text-slate-300">Brand Assets Active</span>
+                <p className="text-[11px] text-slate-400">Dynamic theme-aligned high resolution logo.</p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2">
+                <Logo height={36} />
+              </div>
+            </div>
           </section>
         </div>
       )}

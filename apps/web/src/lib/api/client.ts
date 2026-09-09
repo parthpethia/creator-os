@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "../env";
+import { getApiBaseUrl, normalizeApiBaseUrl } from "../env";
 
 export type ApiClientOptions = {
   baseUrl?: string;
@@ -31,7 +31,7 @@ export async function apiRequest<T>({
   body,
   options,
 }: RequestConfig): Promise<T> {
-  const baseUrl = (options?.baseUrl ?? getApiBaseUrl()).replace(/\/$/, "");
+  const baseUrl = normalizeApiBaseUrl(options?.baseUrl ?? getApiBaseUrl());
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
 

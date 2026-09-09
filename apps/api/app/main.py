@@ -217,7 +217,7 @@ app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_origin_regex=r"https://.*(\.vercel\.app|\.pethiya\.com)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -236,6 +236,16 @@ def _probe_supabase_health() -> bool:
         return res is not None
     except Exception:
         return False
+
+
+@app.get("/")
+def root() -> dict[str, Any]:
+    """Root endpoint for Railway deployment verification and service discovery."""
+    return {
+        "status": "ok",
+        "service": settings.app_name,
+        "health": "/healthz",
+    }
 
 
 @app.get("/healthz")
