@@ -206,7 +206,7 @@ export function ComparisonView({ comparison, onVariantSelected, onAbandoned }: C
             <div>
               <p className="text-sm font-medium text-emerald-200">Why creator selected this</p>
               <p className="text-xs text-emerald-300/70 mt-1">
-                "{comparison.selection_reason}"
+                &ldquo;{comparison.selection_reason}&rdquo;
               </p>
             </div>
           </div>

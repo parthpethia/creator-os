@@ -194,7 +194,7 @@ export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProp
             type="button"
             onClick={handleRegenerate}
             disabled={isRegenerating}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition disabled:opacity-50"
+            className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${isRegenerating ? "animate-spin" : ""}`} />
             <span>Generate Similar Angle</span>
@@ -206,7 +206,7 @@ export function IdeaCard({ idea, onSaveIdea, onRegenerateSimilar }: IdeaCardProp
         <button
           type="button"
           onClick={handleSelectAndCreate}
-          className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-950 shadow transition hover:bg-slate-200"
+          className="inline-flex items-center gap-2 rounded-xl bg-slate-900 text-white shadow hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 px-4 py-2 text-xs font-bold transition"
         >
           <span>Create Script</span>
           <ArrowRight className="h-3.5 w-3.5" />

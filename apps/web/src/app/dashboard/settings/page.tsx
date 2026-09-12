@@ -65,7 +65,7 @@ function SettingsInput({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
         {label}
       </label>
       <input
@@ -74,7 +74,7 @@ function SettingsInput({
         onChange={onChange}
         placeholder={placeholder}
         disabled={disabled}
-        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed transition"
+        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-cyan-500 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed transition dark:border-white/10 dark:bg-slate-950 dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-400"
       />
     </div>
   );
@@ -93,13 +93,13 @@ function SettingsSelect({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
         {label}
       </label>
       <select
         value={value}
         onChange={onChange}
-        className="w-full rounded-xl border border-white/10 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none transition"
+        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-cyan-500 focus:outline-none transition dark:border-white/10 dark:bg-slate-950 dark:text-white dark:focus:border-cyan-400"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>

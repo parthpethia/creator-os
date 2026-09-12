@@ -173,7 +173,7 @@ function ExpansionCard({
         <div className="space-y-3 mb-4 flex-1">
             <div className="bg-white/[0.02] p-3 rounded-lg border border-white/5">
                 <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1 block">The Hook</span>
-                <p className="text-sm text-slate-300 leading-relaxed font-medium">"{expansion.hook_angle}"</p>
+                <p className="text-sm text-slate-300 leading-relaxed font-medium">&ldquo;{expansion.hook_angle}&rdquo;</p>
             </div>
             
             <div className="bg-white/[0.02] p-3 rounded-lg border border-white/5">

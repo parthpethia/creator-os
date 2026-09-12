@@ -89,7 +89,7 @@ export function TeleprompterModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white selection:bg-cyan-500/40">
+    <div className="teleprompter-scope fixed inset-0 z-50 flex flex-col bg-black text-white selection:bg-cyan-500/40" data-theme="dark">
       {/* Teleprompter Top Controls Toolbar */}
       <div className="flex flex-wrap items-center justify-between border-b border-white/10 bg-slate-950/95 px-6 py-3 backdrop-blur-md">
         <div className="flex items-center gap-4">

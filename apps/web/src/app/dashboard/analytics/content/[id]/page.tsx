@@ -308,7 +308,7 @@ export default function ContentDetailPage() {
           <p className="text-xs text-slate-500">{String(aiAnalysis.message)}</p>
         ) : (
           <p className="text-xs text-slate-500">
-            Click "Analyze Performance" to get AI-powered insights about this content.
+            Click &quot;Analyze Performance&quot; to get AI-powered insights about this content.
           </p>
         )}
       </section>

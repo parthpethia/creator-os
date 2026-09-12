@@ -133,7 +133,7 @@ export function ComparativeIntelligenceCard() {
                 </div>
                 {sw.selection_reason && (
                   <div className="mt-3 p-2 rounded bg-black/30 border border-white/5">
-                    <p className="text-xs italic text-slate-300">"{sw.selection_reason}"</p>
+                    <p className="text-xs italic text-slate-300">&ldquo;{sw.selection_reason}&rdquo;</p>
                   </div>
                 )}
               </div>

@@ -97,7 +97,7 @@ function LoginContent() {
         />
 
         <div className="flex items-center justify-end">
-          <Link href="/auth/forgot-password" className="text-xs text-slate-400 hover:text-white transition">
+          <Link href="/auth/forgot-password" className="text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition">
             Forgot password?
           </Link>
         </div>
@@ -108,10 +108,10 @@ function LoginContent() {
 
         <div className="relative py-2">
           <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-white/10" />
+            <span className="w-full border-t border-slate-200 dark:border-white/10" />
           </div>
           <div className="relative flex justify-center">
-            <span className="bg-slate-950 px-3 text-xs uppercase tracking-[0.14em] text-slate-400">or</span>
+            <span className="bg-white dark:bg-slate-950 px-3 text-xs uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">or</span>
           </div>
         </div>
 

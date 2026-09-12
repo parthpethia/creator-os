@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   getWorkflowDetail,
@@ -23,49 +24,53 @@ export default function WorkflowDetailPage() {
     "graph",
   );
 
-  const fetchData = useCallback(async () => {
+  const loadWorkflow = useCallback(async () => {
     try {
-      const [detail, traceData] = await Promise.all([
-        getWorkflowDetail(id),
-        getWorkflowTraces(id),
-      ]);
-      setWorkflow(detail);
-      setTraces(traceData.events);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load workflow");
+      setLoading(true);
+      const data = await getWorkflowDetail(id);
+      setWorkflow(data);
+      if (data.state === "running" || data.state === "pending") {
+        const traceData = await getWorkflowTraces(id);
+        setTraces(traceData.events);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load workflow");
     } finally {
       setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 3000);
+    loadWorkflow();
+    const interval = setInterval(() => {
+      if (workflow?.state === "running" || workflow?.state === "pending") {
+        loadWorkflow();
+      }
+    }, 3000);
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [loadWorkflow, workflow?.state]);
 
   const handleRetry = async () => {
     try {
       await retryWorkflow(id);
-      fetchData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Retry failed");
+      loadWorkflow();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to retry workflow");
     }
   };
 
   const handleCancel = async () => {
     try {
       await cancelWorkflow(id);
-      fetchData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Cancel failed");
+      loadWorkflow();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to cancel workflow");
     }
   };
 
-  if (loading) {
+  if (loading && !workflow) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div className="flex items-center justify-center min-h-[400px]">
         <div className="animate-spin h-6 w-6 border-2 border-indigo-500 border-t-transparent rounded-full" />
       </div>
     );
@@ -75,12 +80,12 @@ export default function WorkflowDetailPage() {
     return (
       <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-4">
         <p className="text-red-400">{error || "Workflow not found"}</p>
-        <a
+        <Link
           href="/dashboard/agents"
           className="text-sm text-zinc-400 underline mt-2 inline-block"
         >
           Back to workflows
-        </a>
+        </Link>
       </div>
     );
   }
@@ -101,12 +106,12 @@ export default function WorkflowDetailPage() {
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <a
+          <Link
             href="/dashboard/agents"
             className="text-xs text-zinc-500 hover:text-zinc-300 mb-2 inline-block"
           >
             &larr; Back to workflows
-          </a>
+          </Link>
           <h1 className="text-xl font-bold text-white">{workflow.goal}</h1>
           <div className="flex items-center gap-3 mt-2">
             <span
