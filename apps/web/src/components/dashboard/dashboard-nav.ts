@@ -50,9 +50,9 @@ export const dashboardNavItems: DashboardNavItem[] = [
     description: "Ingest past scripts, transcripts, and notes.",
   },
   {
-    label: "5-Minute VC Demo",
+    label: "Sample Workspace",
     href: "/dashboard/demo",
-    description: "Guided pitch walkthrough with Alex Sharma demo persona.",
+    description: "Explore a clearly labeled fictional creator workspace.",
     badge: "Demo",
     isSpecial: true,
   },

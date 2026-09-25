@@ -33,6 +33,7 @@ import {
 import { useUserContext } from "../../lib/auth/user-context";
 import { useCreatorProfile } from "../../lib/users/use-creator-profile";
 import { useWorkspaceState } from "../../lib/hooks/useWorkspaceState";
+import { trackFunnelEvent } from "../../lib/funnel";
 import { setContinuityJson } from "../../lib/continuity/storage";
 import { InsightCard, type CreatorOSInsight } from "../../components/dashboard/insight-card";
 
@@ -53,6 +54,10 @@ export default function DashboardHomePage() {
 
   const userId = user?.id ?? null;
   const authToken = session?.access_token ?? null;
+
+  useEffect(() => {
+    if (userId && authToken) trackFunnelEvent("return_visit", { surface: "dashboard" });
+  }, [authToken, userId]);
 
   useEffect(() => {
     if (!userId || !authToken) {
@@ -149,46 +154,11 @@ export default function DashboardHomePage() {
     router.push("/dashboard/script-studio");
   };
 
-  // High Opportunity Fallback when user has no ideas yet
-  const activeOpportunity: IdeaOut = bestNextMove || {
-    id: "today-default-opp",
-    user_id: "00000000-0000-0000-0000-000000000000",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    topic_title: "Why most creators are using AI incorrectly",
-    hook_angle: "The biggest mistake creators make with AI isn't the prompt — it's the context window.",
-    why_fits_dna: "Your audience repeatedly engages with contrarian AI and developer workflow posts.",
-    creator_alignment_rationale: "Matches proven pattern of contrarian tech takes with high audience engagement.",
-    recommended_format: "Short-form",
-    category: "Viral",
-    strategic_goal: "Growth",
-    strategic_value_score: 94,
-    scores: {
-      creator_fit: 94,
-      audience_fit: 91,
-      trend_momentum: 88,
-      originality: 84,
-      execution_difficulty: 35,
-      overall_opportunity: 94,
-    },
-  };
+  // Opportunities are only shown when returned for this creator.
+  const activeOpportunity = bestNextMove;
 
   // Real or learning insights
   const insightItems: CreatorOSInsight[] = useMemo(() => {
-    if (pipelineCounts.published > 0) {
-      return [
-        {
-          observation: "Your 3-step framework posts outperform single-tip posts by 1.8x in average views.",
-          evidence: `Based on ${pipelineCounts.published} published scripts in your content library.`,
-          interpretation: "Your audience responds strongly to numbered tactical frameworks with practical takeaways.",
-          recommendation: "Prioritize 3-step framework scripts for your next 3 short-form videos.",
-          actionLabel: "Use This Pattern",
-          actionHref: "/dashboard/idea-lab",
-          tag: "Verified Winner",
-        },
-      ];
-    }
-
     if (dna && (dna.content_pillars?.length || 0) > 0) {
       return [
         {
@@ -204,7 +174,7 @@ export default function DashboardHomePage() {
     }
 
     return [];
-  }, [dna, pipelineCounts.published]);
+  }, [dna]);
 
   return (
     <div className="space-y-8">
@@ -225,7 +195,7 @@ export default function DashboardHomePage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3.5 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20"
           >
             <Zap className="h-3.5 w-3.5 text-amber-400" />
-            <span>Launch 5-Min Demo</span>
+            <span>Open Sample Workspace</span>
           </Link>
           <Link
             href="/dashboard/upload-scripts"
@@ -236,7 +206,8 @@ export default function DashboardHomePage() {
         </div>
       </div>
 
-      {/* BLOCK 1: NEXT BEST MOVE (TODAY'S OPPORTUNITY HERO CARD) */}
+      {/* BLOCK 1: NEXT BEST MOVE (evidence-backed only) */}
+      {activeOpportunity ? (
       <section className="relative overflow-hidden rounded-3xl border border-cyan-400/30 bg-gradient-to-br from-cyan-950/30 via-slate-900/80 to-indigo-950/20 p-6 shadow-2xl backdrop-blur-xl md:p-8">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-cyan-500/15 blur-3xl" />
 
@@ -299,29 +270,37 @@ export default function DashboardHomePage() {
           <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
             <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Creator Fit</p>
             <p className="mt-1 text-base font-extrabold text-emerald-300">
-              {activeOpportunity.scores?.creator_fit ?? 94}%
+              {activeOpportunity.scores?.creator_fit ?? "Not scored"}
             </p>
           </div>
           <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
             <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Audience Fit</p>
             <p className="mt-1 text-base font-extrabold text-cyan-300">
-              {activeOpportunity.scores?.audience_fit ?? 91}%
+              {activeOpportunity.scores?.audience_fit ?? "Not scored"}
             </p>
           </div>
           <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
             <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Momentum</p>
             <p className="mt-1 text-base font-extrabold text-indigo-300">
-              {activeOpportunity.scores?.trend_momentum ?? 88}%
+              {activeOpportunity.scores?.trend_momentum ?? "Not scored"}
             </p>
           </div>
           <div className="rounded-xl border border-white/5 bg-slate-950/60 p-3 text-center">
             <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Originality</p>
             <p className="mt-1 text-base font-extrabold text-purple-300">
-              {activeOpportunity.scores?.originality ?? 84}%
+              {activeOpportunity.scores?.originality ?? "Not scored"}
             </p>
           </div>
         </div>
       </section>
+      ) : (
+        <section className="rounded-3xl border border-dashed border-cyan-400/30 bg-cyan-950/20 p-6 text-center md:p-8">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">Your next useful step</p>
+          <h2 className="mt-2 text-xl font-bold text-white">Add past content before CreatorOS recommends a topic.</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-300">Upload a few scripts or transcripts so ideas and voice guidance have evidence to work from.</p>
+          <Link href="/dashboard/upload-scripts" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-bold text-slate-950">Add past content <ArrowRight className="h-4 w-4" /></Link>
+        </section>
+      )}
 
       {/* 2-COLUMN GRID: BLOCK 2 (CREATOR INTELLIGENCE) & BLOCK 3 (CONTENT PIPELINE) */}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -347,7 +326,7 @@ export default function DashboardHomePage() {
                   Strongest Content Pillar
                 </p>
                 <p className="mt-0.5 font-semibold text-white">
-                  {dna?.content_pillars?.[0] || "AI & Developer Productivity Workflows"}
+                  {dna?.content_pillars?.[0] || "Add content to identify a pillar"}
                 </p>
               </div>
               <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
@@ -478,7 +457,7 @@ export default function DashboardHomePage() {
             </Link>
           </div>
 
-          {pipelineCounts.published === 0 ? (
+          {true ? (
             /* Intelligent Empty / Learning State */
             <div className="mt-6 rounded-2xl border border-white/5 bg-slate-950/60 p-6 text-center space-y-3">
               <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-400/10 text-cyan-400">

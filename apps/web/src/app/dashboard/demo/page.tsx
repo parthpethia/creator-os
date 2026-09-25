@@ -127,7 +127,7 @@ export default function VcDemoPage() {
           <span>Alex Sharma &middot; AI + Developer Productivity (25 scripts, 14 published videos, YouTube)</span>
         </div>
         <span className="hidden sm:inline-block rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase">
-          VC Demo Environment
+          Sample workspace
         </span>
       </div>
 
@@ -136,7 +136,7 @@ export default function VcDemoPage() {
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-400">
-              5-Minute VC Pitch Sequence
+              Sample creator walkthrough
             </span>
             <h2 className="text-sm font-bold text-white">
               Step {currentStepIndex + 1} of {DEMO_STEPS.length}: {activeStep.title} ({activeStep.timestamp})
@@ -746,7 +746,7 @@ export default function VcDemoPage() {
                 className="inline-flex items-center gap-1.5 rounded-2xl border border-white/20 bg-white/5 px-4 py-3 text-xs font-semibold text-slate-300 hover:bg-white/10"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Restart 5-Min Pitch</span>
+                <span>Restart sample walkthrough</span>
               </button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import type { ContentStyle, UploadItem } from "../../../components/upload/upload
 import { ApiError, analyzeCreatorDNA, uploadScripts, ingestFile, ingestYouTube } from "../../../lib/api";
 import { useUserContext } from "../../../lib/auth/user-context";
 import { useWorkspaceState } from "../../../lib/hooks/useWorkspaceState";
+import { trackFunnelEvent } from "../../../lib/funnel";
 import {
   getContinuityJson,
   setContinuityJson,
@@ -169,6 +170,7 @@ export default function UploadScriptsPage() {
         { userId, authToken },
       );
 
+      trackFunnelEvent("first_content_added", { surface: "dashboard" });
       syncUploadedItems(
         supportedItems.map((item) => item.id),
         response.scripts.map((script) => script.id),

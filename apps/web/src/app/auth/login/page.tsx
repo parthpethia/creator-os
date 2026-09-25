@@ -125,7 +125,7 @@ function LoginContent() {
       ) : null}
 
       <p className="mt-5 text-center text-xs text-slate-500">
-        By continuing, you agree to the upcoming Terms and Privacy Policy.
+        By continuing, you agree to the Terms of Use and acknowledge the Privacy Notice.
       </p>
 
       <p className="mt-4 text-center text-sm text-slate-400">

@@ -36,6 +36,7 @@ import { generateComparisons } from "../../../lib/api/comparisons";
 import type { ComparisonOut, ComparisonVariantOut } from "../../../lib/api/types";
 import { ComparisonView } from "../../../components/script-studio/ComparisonView";
 import { useUserContext } from "../../../lib/auth/user-context";
+import { trackFunnelEvent } from "../../../lib/funnel";
 import {
   getContinuityJson,
   removeContinuityKey,
@@ -514,6 +515,7 @@ export default function ScriptStudioPage() {
               comparison={comparison}
               onVariantSelected={(variant) => {
                 if (variant.script) {
+                  trackFunnelEvent("first_script_produced", { surface: "dashboard" });
                   setGeneratedScript(variant.script);
                   setEditableTitle(variant.script.title || "");
                   setEditableHook(variant.script.hook || "");
