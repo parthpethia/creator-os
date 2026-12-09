@@ -7,5 +7,8 @@
     "web:build": "pnpm --filter creatoros-web build",
     "api": "cd apps/api && python run.py",
     "dev": "pnpm --filter creatoros-web dev"
+  },
+  "dependencies": {
+    "motion": "^13.4.0"
   }
 }

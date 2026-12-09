@@ -13,7 +13,7 @@ export function createMiddlewareSupabaseClient(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   if (!url || !anonKey || !url.startsWith("http")) {
-    return { supabase: null, response };
+    return { supabase: null, getResponse: () => response };
   }
 
   try {
@@ -38,9 +38,9 @@ export function createMiddlewareSupabaseClient(request: NextRequest) {
       },
     });
 
-    return { supabase, response };
+    return { supabase, getResponse: () => response };
   } catch (error) {
     console.warn("Failed to initialize Supabase middleware client:", error);
-    return { supabase: null, response };
+    return { supabase: null, getResponse: () => response };
   }
 }

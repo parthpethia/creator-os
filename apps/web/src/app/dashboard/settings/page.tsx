@@ -169,7 +169,7 @@ function ConnectedAccountsTab() {
     setConnectingPlatform(platform);
     setErrorMessage(null);
     try {
-      const redirectUri = `${window.location.origin}/api/v1/platforms/${platform}/callback`;
+      const redirectUri = `${window.location.origin}/platforms/${platform}/callback`;
       const resp = await getAuthorizationUrl(platform, redirectUri, opts);
       window.location.href = resp.authorization_url;
     } catch (err: any) {
@@ -384,6 +384,14 @@ export default function SettingsPage() {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const connected = new URLSearchParams(window.location.search).get("connected");
+    if (connected) {
+      setActiveTab("connected_accounts");
+    }
+  }, []);
 
   useEffect(() => {
     if (rawProfile) {

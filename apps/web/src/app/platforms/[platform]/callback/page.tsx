@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { exchangeOAuthCallback } from "@/lib/api/platforms";
+import { useUserContext } from "@/lib/auth/user-context";
 import { CheckCircle2, AlertCircle, Loader2, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
@@ -10,6 +11,8 @@ export default function PlatformOAuthCallbackPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { user, session, isLoading: isAuthLoading } = useUserContext();
+  const exchangedRef = useRef(false);
 
   const platform = (params?.platform as string) || "instagram";
   const code = searchParams.get("code");
@@ -44,15 +47,37 @@ export default function PlatformOAuthCallbackPage() {
         return;
       }
 
+      if (isAuthLoading) {
+        return;
+      }
+
+      if (!user?.id || !session?.access_token) {
+        setStatus("error");
+        setStatusMessage("Your CreatorOS session expired. Please sign in again and reconnect your account.");
+        return;
+      }
+
+      if (exchangedRef.current) {
+        return;
+      }
+      exchangedRef.current = true;
+
       try {
         setStatusMessage("Verifying secure token and connecting your account...");
         const redirectUri = window.location.origin + window.location.pathname;
 
-        const result = await exchangeOAuthCallback(platform, {
-          code,
-          state,
-          redirect_uri: redirectUri,
-        });
+        const result = await exchangeOAuthCallback(
+          platform,
+          {
+            code,
+            state,
+            redirect_uri: redirectUri,
+          },
+          {
+            userId: user.id,
+            authToken: session.access_token,
+          }
+        );
 
         if (!isMounted) return;
 
@@ -87,7 +112,7 @@ export default function PlatformOAuthCallbackPage() {
     return () => {
       isMounted = false;
     };
-  }, [code, state, errorParam, errorDescription, platform, router]);
+  }, [code, state, errorParam, errorDescription, platform, router, isAuthLoading, user?.id, session?.access_token]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 text-slate-100">

@@ -268,29 +268,55 @@ class YouTubeAdapter(SocialPlatformAdapter):
         if access_token.startswith("mock_"):
             return self._mock_content(), None
 
-        # Step 1: Search for the creator's videos
-        search_params: dict[str, Any] = {
-            "part": "id",
-            "forMine": "true",
-            "type": "video",
-            "order": "date",
+        # Step 1: Resolve the channel's uploads playlist (1 quota unit vs 100 for search)
+        channel_data = await self._api_get(
+            access_token,
+            f"{YT_DATA_API}/channels",
+            params={"part": "contentDetails", "mine": "true"},
+        )
+        channels = channel_data.get("items", [])
+        if not channels:
+            return [], None
+
+        uploads_playlist_id = (
+            channels[0]
+            .get("contentDetails", {})
+            .get("relatedPlaylists", {})
+            .get("uploads")
+        )
+        if not uploads_playlist_id:
+            return [], None
+
+        playlist_params: dict[str, Any] = {
+            "part": "contentDetails",
+            "playlistId": uploads_playlist_id,
             "maxResults": min(limit, MAX_VIDEOS_PER_PAGE),
         }
-
-        if since:
-            search_params["publishedAfter"] = since.strftime("%Y-%m-%dT%H:%M:%SZ")
         if cursor:
-            search_params["pageToken"] = cursor
+            playlist_params["pageToken"] = cursor
 
-        search_data = await self._api_get(
-            access_token, f"{YT_DATA_API}/search", params=search_params,
+        playlist_data = await self._api_get(
+            access_token, f"{YT_DATA_API}/playlistItems", params=playlist_params,
         )
 
-        video_ids = [
-            item["id"]["videoId"]
-            for item in search_data.get("items", [])
-            if item.get("id", {}).get("videoId")
-        ]
+        video_ids: list[str] = []
+        reached_since_cutoff = False
+        for item in playlist_data.get("items", []):
+            details = item.get("contentDetails", {})
+            vid_id = details.get("videoId")
+            if not vid_id:
+                continue
+            if since:
+                pub_str = details.get("videoPublishedAt", "")
+                if pub_str:
+                    try:
+                        pub_dt = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
+                        if pub_dt < since:
+                            reached_since_cutoff = True
+                            continue
+                    except (ValueError, TypeError):
+                        pass
+            video_ids.append(vid_id)
 
         if not video_ids:
             return [], None
@@ -345,7 +371,7 @@ class YouTubeAdapter(SocialPlatformAdapter):
                 },
             ))
 
-        next_cursor = search_data.get("nextPageToken")
+        next_cursor = None if reached_since_cutoff else playlist_data.get("nextPageToken")
         return items, next_cursor
 
     async def get_analytics(
@@ -432,6 +458,13 @@ class YouTubeAdapter(SocialPlatformAdapter):
         start_date = (now - timedelta(days=365)).strftime("%Y-%m-%d")
         end_date = now.strftime("%Y-%m-%d")
 
+        core_metrics = (
+            "views,estimatedMinutesWatched,averageViewDuration,"
+            "averageViewPercentage,likes,comments,shares,"
+            "subscribersGained,subscribersLost"
+        )
+        extended_metrics = f"{core_metrics},annotationImpressions,annotationClickThroughRate"
+
         results = []
         # Process in batches of 200 (API filter limit)
         for i in range(0, len(video_ids), 200):
@@ -439,19 +472,36 @@ class YouTubeAdapter(SocialPlatformAdapter):
             filters = f"video=={','.join(batch)}"
 
             try:
-                data = await self._api_get(
-                    access_token,
-                    f"{YT_ANALYTICS_API}/reports",
-                    params={
-                        "ids": "channel==MINE",
-                        "startDate": start_date,
-                        "endDate": end_date,
-                        "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost,annotationImpressions,annotationClickThroughRate",
-                        "dimensions": "video",
-                        "filters": filters,
-                        "sort": "-views",
-                    },
-                )
+                try:
+                    data = await self._api_get(
+                        access_token,
+                        f"{YT_ANALYTICS_API}/reports",
+                        params={
+                            "ids": "channel==MINE",
+                            "startDate": start_date,
+                            "endDate": end_date,
+                            "metrics": extended_metrics,
+                            "dimensions": "video",
+                            "filters": filters,
+                            "sort": "-views",
+                        },
+                    )
+                except PlatformAPIError as exc:
+                    if exc.status_code != 400:
+                        raise
+                    data = await self._api_get(
+                        access_token,
+                        f"{YT_ANALYTICS_API}/reports",
+                        params={
+                            "ids": "channel==MINE",
+                            "startDate": start_date,
+                            "endDate": end_date,
+                            "metrics": core_metrics,
+                            "dimensions": "video",
+                            "filters": filters,
+                            "sort": "-views",
+                        },
+                    )
 
                 column_headers = [h.get("name", "") for h in data.get("columnHeaders", [])]
                 for row in data.get("rows", []):

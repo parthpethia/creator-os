@@ -24,24 +24,71 @@ function isAuthRoute(pathname: string): boolean {
   return pathname.startsWith("/auth/") && pathname !== "/auth/callback";
 }
 
+const SUPABASE_AUTH_TIMEOUT_MS = 2500;
+
+function hasSupabaseAuthCookie(request: NextRequest): boolean {
+  return request.cookies.getAll().some((cookie) => cookie.name.startsWith("sb-"));
+}
+
+async function getUserWithTimeout(
+  supabase: NonNullable<ReturnType<typeof createMiddlewareSupabaseClient>["supabase"]>,
+) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      supabase.auth.getUser(),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`Supabase auth.getUser() timed out after ${SUPABASE_AUTH_TIMEOUT_MS}ms`)),
+          SUPABASE_AUTH_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  const dashboardRoute = isDashboardRoute(pathname);
+  const authRoute = isAuthRoute(pathname);
+
+  // Skip remote auth checks on public routes (e.g. "/", "/dashboard/demo", "/auth/callback")
+  // so edge middleware never blocks or times out on public pages.
+  if (isPublicRoute(pathname) || (!dashboardRoute && !authRoute)) {
+    return NextResponse.next({ request });
+  }
+
+  // Fast-path when no Supabase session cookie is present
+  if (!hasSupabaseAuthCookie(request)) {
+    if (dashboardRoute) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/auth/login";
+      loginUrl.searchParams.set("redirect", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next({ request });
+  }
+
   try {
-    const { supabase, response } = createMiddlewareSupabaseClient(request);
+    const { supabase, getResponse } = createMiddlewareSupabaseClient(request);
 
     if (!supabase) {
       // If Supabase is unconfigured or unavailable, allow navigation without auth redirects
-      return response;
+      return getResponse();
     }
 
-    // Refresh auth session
+    // Refresh auth session with a bounded timeout so Edge Middleware never hits 504
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getUserWithTimeout(supabase);
 
     // Unauthenticated users trying to access dashboard → redirect to login
-    if (!user && isDashboardRoute(pathname)) {
+    if (!user && dashboardRoute) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/auth/login";
       loginUrl.searchParams.set("redirect", pathname);
@@ -49,13 +96,13 @@ export async function middleware(request: NextRequest) {
     }
 
     // Authenticated users trying to access auth pages → redirect to dashboard
-    if (user && isAuthRoute(pathname)) {
+    if (user && authRoute) {
       const dashboardUrl = request.nextUrl.clone();
       dashboardUrl.pathname = "/dashboard";
       return NextResponse.redirect(dashboardUrl);
     }
 
-    return response;
+    return getResponse();
   } catch (error) {
     console.error("Routing Middleware invocation error (bypassing auth check):", error);
     return NextResponse.next({ request });
