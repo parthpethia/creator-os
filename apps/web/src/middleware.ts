@@ -21,7 +21,7 @@ function isDashboardRoute(pathname: string): boolean {
 }
 
 function isAuthRoute(pathname: string): boolean {
-  return pathname.startsWith("/auth/") && pathname !== "/auth/callback";
+  return pathname === "/auth/login" || pathname === "/auth/signup" || pathname === "/auth/forgot-password";
 }
 
 const SUPABASE_AUTH_TIMEOUT_MS = 2500;
@@ -95,11 +95,15 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
 
-    // Authenticated users trying to access auth pages → redirect to dashboard
+    // Authenticated users trying to access auth pages → redirect to dashboard (or safe redirect target)
     if (user && authRoute) {
-      const dashboardUrl = request.nextUrl.clone();
-      dashboardUrl.pathname = "/dashboard";
-      return NextResponse.redirect(dashboardUrl);
+      const redirectParam = request.nextUrl.searchParams.get("redirect");
+      const safeTarget =
+        redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+          ? redirectParam
+          : "/dashboard";
+      const targetUrl = new URL(safeTarget, request.url);
+      return NextResponse.redirect(targetUrl);
     }
 
     return getResponse();

@@ -17,8 +17,13 @@ function LoginContent() {
 
   useEffect(() => {
     const errorParam = searchParams?.get("error");
-    if (errorParam === "auth_callback_failed") {
+    const errorDesc = searchParams?.get("error_description");
+    if (errorDesc) {
+      setErrorMessage(errorDesc);
+    } else if (errorParam === "auth_callback_failed") {
       setErrorMessage("Authentication failed. Please try again.");
+    } else if (errorParam) {
+      setErrorMessage("Sign-in was cancelled or failed. Please try again.");
     }
   }, [searchParams]);
 
@@ -44,21 +49,36 @@ function LoginContent() {
     
     // Do not set isSubmitting(false) here to maintain loading state during Next.js router transition
     const redirectParam = searchParams?.get("redirect");
-    const target = redirectParam && redirectParam.startsWith("/") ? redirectParam : "/dashboard";
+    const target =
+      redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+        ? redirectParam
+        : "/dashboard";
     router.refresh();
     router.push(target);
   };
 
   const handleGoogle = async () => {
     setErrorMessage(null);
+    setIsSubmitting(true);
     const supabase = getSupabaseBrowserClient();
+    const redirectParam = searchParams?.get("redirect");
+    const nextPath =
+      redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+        ? redirectParam
+        : "/dashboard";
+    const callbackUrl = new URL("/auth/callback", window.location.origin);
+    callbackUrl.searchParams.set("next", nextPath);
+
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: callbackUrl.toString(),
       },
     });
-    if (error) setErrorMessage(error.message);
+    if (error) {
+      setIsSubmitting(false);
+      setErrorMessage(error.message);
+    }
   };
 
   return (

@@ -29,7 +29,13 @@ export default function SignupPage() {
     setIsSubmitting(true);
     trackFunnelEvent("signup_started", { surface: "signup", method: "email" });
     const supabase = getSupabaseBrowserClient();
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+      },
+    });
     setIsSubmitting(false);
     if (error) {
       setErrorMessage(error.message);
@@ -50,13 +56,17 @@ export default function SignupPage() {
 
   const handleGoogle = async () => {
     setErrorMessage(null);
+    setIsSubmitting(true);
     trackFunnelEvent("signup_started", { surface: "signup", method: "google" });
     const supabase = getSupabaseBrowserClient();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: window.location.origin + "/auth/callback?next=/onboarding" },
     });
-    if (error) setErrorMessage(error.message);
+    if (error) {
+      setIsSubmitting(false);
+      setErrorMessage(error.message);
+    }
   };
 
   return (
