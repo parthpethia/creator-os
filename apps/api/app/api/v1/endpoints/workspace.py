@@ -5,13 +5,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.dependencies import get_current_user_id
+from app.repos.supabase_client import RepositoryError
 from app.schemas.workspace import WorkspaceStateOut, WorkspaceStateUpdateIn
-from app.repos.workspace_repo import WorkspaceRepository
+from app.services.factory import workspace_repo
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
-workspace_repo = WorkspaceRepository()
 
 
 @router.get("/state", response_model=WorkspaceStateOut)

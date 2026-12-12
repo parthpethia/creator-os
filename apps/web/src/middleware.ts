@@ -102,7 +102,10 @@ export async function middleware(request: NextRequest) {
         redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
           ? redirectParam
           : "/dashboard";
-      const targetUrl = new URL(safeTarget, request.url);
+      const parsedTarget = new URL(safeTarget, "http://localhost");
+      const targetUrl = request.nextUrl.clone();
+      targetUrl.pathname = parsedTarget.pathname;
+      targetUrl.search = parsedTarget.search;
       return NextResponse.redirect(targetUrl);
     }
 

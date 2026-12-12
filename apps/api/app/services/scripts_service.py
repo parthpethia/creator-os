@@ -49,6 +49,7 @@ class ScriptsService:
         performance_engine: PerformanceEngine | None = None,
         ai_service: Any | None = None,
         settings: Settings | None = None,
+        content_ingestion_service: Any | None = None,
     ) -> None:
         self.scripts_repo = scripts_repo
         self.creator_profiles_repo = creator_profiles_repo
@@ -59,41 +60,18 @@ class ScriptsService:
         self.performance_engine = performance_engine
         self.ai_service = ai_service
         self.settings = settings
+        self.content_ingestion_service = content_ingestion_service
 
     MAX_SCRIPTS_PER_REQUEST = 50
     MAX_SCRIPT_TEXT_LENGTH = 100_000  # ~100KB per script
 
     async def upload_scripts(self, user_id: UUID, items: list[ScriptUploadItemIn]) -> list[UploadedScriptOut]:
-        if not items:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="At least one script is required.",
-            )
-        if len(items) > self.MAX_SCRIPTS_PER_REQUEST:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Maximum {self.MAX_SCRIPTS_PER_REQUEST} scripts per upload.",
-            )
-        for item in items:
-            if item.raw_text and len(item.raw_text) > self.MAX_SCRIPT_TEXT_LENGTH:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Script text exceeds maximum length of {self.MAX_SCRIPT_TEXT_LENGTH} characters.",
-                )
+        if self.content_ingestion_service is not None:
+            return await self.content_ingestion_service.ingest_batch(user_id=user_id, items=items)
 
-        scripts = [
-            UploadedScriptOut(
-                user_id=user_id,
-                source_type=item.source_type,
-                file_name=item.file_name,
-                file_type=item.file_type,
-                storage_path=item.storage_path,
-                raw_text=item.raw_text,
-                script_word_count=len((item.raw_text or "").split()),
-            )
-            for item in items
-        ]
-        return await self.scripts_repo.create_many(user_id=user_id, scripts=scripts)
+        from app.services.content_ingestion_service import ContentIngestionService
+        fallback_ingestor = ContentIngestionService(scripts_repo=self.scripts_repo)
+        return await fallback_ingestor.ingest_batch(user_id=user_id, items=items)
 
     def _style_modifiers(self, request: ScriptGenerateRequest) -> str:
         modifiers: list[str] = []
@@ -345,6 +323,12 @@ class ScriptsService:
         # --- Sprint 4: Resolve voice context (A/B override logic) ---
         voice_ctx: VoiceContext | None = None
         voice_enabled = self._resolve_voice_enabled(request)
+        selected = request.selected_format.strip().lower()
+        if selected not in {"short-form", "long-form", "carousel", "thread"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported format. Use short-form, long-form, carousel, or thread.",
+            )
 
         if voice_enabled and self.voice_retrieval_service:
             try:
@@ -352,14 +336,16 @@ class ScriptsService:
                 voice_ctx = await self.voice_retrieval_service.retrieve_voice_context(
                     user_id=user_id,
                     topic_text=topic_text,
+                    target_format=selected,
                 )
             except Exception:
-                voice_ctx = VoiceContext(retrieval_strength="disabled", voice_disabled_reason="retrieval_error")
+                voice_ctx = VoiceContext(retrieval_strength="disabled", retrieval_mode="disabled", voice_disabled_reason="retrieval_error")
 
         elif not voice_enabled:
             # A/B override off — build disabled context for observability.
             voice_ctx = VoiceContext(
                 retrieval_strength="disabled",
+                retrieval_mode="disabled",
                 voice_disabled_reason="ab_override_off",
                 voice_context_enabled=False,
             )
@@ -384,13 +370,6 @@ class ScriptsService:
                 pass
 
 
-        selected = request.selected_format.strip().lower()
-        if selected not in {"short-form", "long-form", "carousel", "thread"}:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Unsupported format. Use short-form, long-form, carousel, or thread.",
-            )
-
         variant_strategy = "Creator DNA (Authentic voice and pillar-led)"
         if request.make_more_viral:
             variant_strategy = "Viral Hook (High curiosity, pattern interrupt, fast pacing)"
@@ -409,6 +388,7 @@ class ScriptsService:
                     voice_ctx=voice_ctx,
                     audience_ctx=audience_ctx,
                     perf_ctx=perf_ctx,
+                    pov_instruction=request.pov_instruction,
                 )
             except Exception as exc:
                 logger.error("Error generating script with ai_service: %s", exc)
@@ -451,6 +431,7 @@ class ScriptsService:
             user_id=user_id,
             idea_id=idea.id,
             selected_format=selected,
+            pov_instruction=request.pov_instruction,
             title=idea.topic_title,
             hook=hook,
             body=body,
@@ -464,6 +445,7 @@ class ScriptsService:
             export_payload={
                 "title": idea.topic_title,
                 "format": selected,
+                "pov": request.pov_instruction or "default",
                 "goal": idea.strategic_goal,
                 "category": idea.category,
                 "mode": mode,

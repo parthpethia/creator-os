@@ -71,22 +71,166 @@ create table if not exists public.creator_profiles (
   cta_behavior text,
   dna_confidence_score int not null default 0 check (dna_confidence_score between 0 and 100),
   profile_version int not null default 1,
+  dna_json jsonb not null default '{}'::jsonb,
+  input_fingerprint text,
+  analysis_version text,
+  preferred_content_style text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id)
 );
 
--- 1.3 uploaded_scripts
+-- 1.3 uploaded_scripts (canonical analyzable content record)
 create table if not exists public.uploaded_scripts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.users(id) on delete cascade,
+  source_id uuid,
   source_type text not null,
   file_name text,
   file_type text,
   storage_path text,
   raw_text text,
+  normalized_text text,
+  content_hash text,
+  title text,
+  language text,
+  content_format text not null default 'unknown',
+  content_type text not null default 'unknown',
+  pov_type text not null default 'unknown',
+  duration_seconds int,
+  transcript_segments jsonb,
+  understanding_json jsonb not null default '{}'::jsonb,
+  processing_version text,
+  metadata_json jsonb not null default '{}'::jsonb,
   processing_status text not null default 'ready',
   script_word_count int,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists uq_uploaded_scripts_user_hash
+  on public.uploaded_scripts (user_id, content_hash)
+  where content_hash is not null;
+
+-- 1.3b content_sources (ingestion & source registry)
+create table if not exists public.content_sources (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  source_type text not null,
+  source_url text,
+  original_filename text,
+  external_source_id text,
+  canonical_url text,
+  url_format text,
+  title text not null,
+  raw_content text,
+  content_hash text not null,
+  status text not null default 'pending',
+  extraction_status text not null default 'completed',
+  processing_status text not null default 'pending',
+  retry_count int not null default 0,
+  last_error text,
+  retryable boolean not null default true,
+  content_id uuid,
+  metadata_json jsonb not null default '{}'::jsonb,
+  error text,
+  created_at timestamptz not null default now(),
+  processed_at timestamptz,
+  unique (user_id, content_hash)
+);
+
+-- 1.3c workspace_state
+create table if not exists public.workspace_state (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  onboarding_status text not null default 'not_started',
+  profile_complete boolean not null default false,
+  platform_connected boolean not null default false,
+  corpus_ready boolean not null default false,
+  dna_status text not null default 'pending',
+  dna_version int not null default 0,
+  first_ideas_generated boolean not null default false,
+  first_script_created boolean not null default false,
+  last_processed_at timestamptz,
+  last_error text,
+  preferred_content_style text not null default 'mixed',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id)
+);
+
+-- 1.3d creator_dna_versions
+create table if not exists public.creator_dna_versions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  version int not null default 1,
+  tone text not null,
+  voice text,
+  content_pillars jsonb not null default '[]'::jsonb,
+  hook_patterns jsonb not null default '[]'::jsonb,
+  pacing text,
+  cta_patterns jsonb not null default '[]'::jsonb,
+  audience text,
+  brand_rules jsonb not null default '[]'::jsonb,
+  avoid_words jsonb not null default '[]'::jsonb,
+  preferred_words jsonb not null default '[]'::jsonb,
+  confidence int not null default 85 check (confidence between 0 and 100),
+  source_count int not null default 0,
+  dna_json jsonb not null default '{}'::jsonb,
+  input_fingerprint text,
+  analysis_version text,
+  provenance_json jsonb not null default '{}'::jsonb,
+  patterns jsonb not null default '[]'::jsonb,
+  active_strategy jsonb not null default '[]'::jsonb,
+  change_reason text,
+  created_at timestamptz not null default now()
+);
+
+-- 1.3e brand_voices, creator_voice_embeddings, audience_personas
+create table if not exists public.brand_voices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  name text not null default 'Primary Voice',
+  tone_map jsonb not null default '{}'::jsonb,
+  vocabulary text[] not null default '{}',
+  sentence_style jsonb not null default '{}'::jsonb,
+  sample_count int not null default 0,
+  is_default boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.creator_voice_embeddings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  voice_id uuid not null references public.brand_voices(id) on delete cascade,
+  content_id uuid,
+  source_type text not null default 'upload',
+  chunk_type text not null,
+  text_chunk text not null,
+  embedding vector(1536),
+  token_count int not null default 0,
+  content_format text,
+  language text,
+  embedding_status text not null default 'unavailable',
+  embedding_model text,
+  processing_version text,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.audience_personas (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  name text not null default 'Primary Audience',
+  psychographics jsonb not null default '{}'::jsonb,
+  pain_points text[] not null default '{}',
+  goals text[] not null default '{}',
+  content_prefs jsonb not null default '{}'::jsonb,
+  platforms text[] not null default '{}',
+  is_default boolean not null default true,
+  is_hypothesis boolean not null default true,
+  creator_overrides jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -123,6 +267,7 @@ create table if not exists public.generated_scripts (
   hook_match_score int check (hook_match_score between 0 and 100),
   strategic_alignment_score int check (strategic_alignment_score between 0 and 100),
   generation_status text not null default 'draft',
+  pov_instruction text,
   is_published boolean not null default false,
   published_at timestamptz,
   created_at timestamptz not null default now(),
@@ -861,3 +1006,48 @@ create policy workflow_runs_owner_access on public.workflow_runs for all using (
 
 drop policy if exists "Users can manage own platform connections" on public.creator_platform_connections;
 create policy "Users can manage own platform connections" on public.creator_platform_connections for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+
+-- Additional indexes, triggers, and RLS policies for unified creator intelligence
+create index if not exists idx_uploaded_scripts_user_created on public.uploaded_scripts (user_id, created_at desc);
+create index if not exists idx_uploaded_scripts_user_format on public.uploaded_scripts (user_id, content_format, pov_type);
+create index if not exists idx_uploaded_scripts_user_status on public.uploaded_scripts (user_id, processing_status);
+create index if not exists idx_content_sources_user_created on public.content_sources (user_id, created_at desc);
+create index if not exists idx_content_sources_user_status on public.content_sources (user_id, processing_status, extraction_status);
+create index if not exists idx_content_sources_user_ext_id on public.content_sources (user_id, external_source_id) where external_source_id is not null;
+create index if not exists idx_voice_embeddings_user_content on public.creator_voice_embeddings (user_id, content_id);
+create index if not exists idx_voice_embeddings_user_chunk_type on public.creator_voice_embeddings (user_id, chunk_type);
+
+drop trigger if exists trg_workspace_state_updated_at on public.workspace_state;
+create trigger trg_workspace_state_updated_at before update on public.workspace_state for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_brand_voices_updated_at on public.brand_voices;
+create trigger trg_brand_voices_updated_at before update on public.brand_voices for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_audience_personas_updated_at on public.audience_personas;
+create trigger trg_audience_personas_updated_at before update on public.audience_personas for each row execute function public.set_updated_at();
+
+alter table public.content_sources enable row level security;
+alter table public.workspace_state enable row level security;
+alter table public.creator_dna_versions enable row level security;
+alter table public.brand_voices enable row level security;
+alter table public.creator_voice_embeddings enable row level security;
+alter table public.audience_personas enable row level security;
+
+drop policy if exists content_sources_owner_access on public.content_sources;
+create policy content_sources_owner_access on public.content_sources for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists workspace_state_owner_access on public.workspace_state;
+create policy workspace_state_owner_access on public.workspace_state for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists creator_dna_versions_owner_access on public.creator_dna_versions;
+create policy creator_dna_versions_owner_access on public.creator_dna_versions for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists brand_voices_owner_access on public.brand_voices;
+create policy brand_voices_owner_access on public.brand_voices for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists creator_voice_embeddings_owner_access on public.creator_voice_embeddings;
+create policy creator_voice_embeddings_owner_access on public.creator_voice_embeddings for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+drop policy if exists audience_personas_owner_access on public.audience_personas;
+create policy audience_personas_owner_access on public.audience_personas for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);

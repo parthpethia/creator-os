@@ -60,6 +60,9 @@ class AudiencePersonasRepository:
             messaging_recommendations=prefs.get("messaging_recs", []),
             platforms=self._parse_text_array(row.get("platforms")),
             confidence_score=psycho.get("confidence_score", 0),
+            is_hypothesis=bool(row.get("is_hypothesis", True)),
+            inference_method=psycho.get("inference_method", "deterministic_content_signal"),
+            creator_overrides=self._parse_jsonb(row.get("creator_overrides")),
             created_at=row["created_at"],
             updated_at=row.get("updated_at", row["created_at"]),
         )
@@ -71,6 +74,7 @@ class AudiencePersonasRepository:
             "sophistication_level": persona.sophistication_level,
             "emotional_drivers": persona.emotional_drivers,
             "confidence_score": persona.confidence_score,
+            "inference_method": getattr(persona, "inference_method", "deterministic_content_signal"),
         })
 
     @staticmethod
@@ -117,6 +121,8 @@ class AudiencePersonasRepository:
             "content_prefs": self._pack_content_prefs(persona),
             "platforms": persona.platforms,
             "is_default": True,
+            "is_hypothesis": getattr(persona, "is_hypothesis", True),
+            "creator_overrides": getattr(persona, "creator_overrides", {}),
         }
         response = (
             self.db.client.table("audience_personas")

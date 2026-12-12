@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -12,6 +13,9 @@ class ScriptUploadItemIn(BaseModel):
     file_type: str | None = None
     raw_text: str | None = None
     storage_path: str | None = None
+    title: str | None = None
+    content_format_hint: str | None = None
+    pov_hint: str | None = None
 
 
 class ScriptUploadRequest(BaseModel):
@@ -20,11 +24,24 @@ class ScriptUploadRequest(BaseModel):
 
 class UploadedScriptOut(EntityBase):
     user_id: UUID
+    source_id: UUID | None = None
     source_type: str
     file_name: str | None = None
     file_type: str | None = None
     storage_path: str | None = None
     raw_text: str | None = None
+    normalized_text: str | None = None
+    content_hash: str | None = None
+    title: str | None = None
+    language: str | None = None
+    content_format: str = "unknown"
+    content_type: str = "unknown"
+    pov_type: str = "unknown"
+    duration_seconds: int | None = None
+    transcript_segments: list[dict[str, Any]] | None = None
+    understanding_json: dict[str, Any] = Field(default_factory=dict)
+    processing_version: str | None = None
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
     processing_status: str = "ready"
     script_word_count: int = 0
 
@@ -37,6 +54,7 @@ class ScriptUploadResponse(BaseModel):
 class ScriptGenerateRequest(BaseModel):
     idea_id: UUID
     selected_format: str = Field(description="short-form|long-form|carousel|thread")
+    pov_instruction: str | None = None
     make_more_viral: bool = False
     make_more_authority_driven: bool = False
     # Sprint 4 Upgrade 6: per-request A/B override (None = use env default)
@@ -89,6 +107,7 @@ class GeneratedScriptOut(EntityBase):
     social_content_id: UUID | str | None = None
     publication_status: str | None = None
     external_url: str | None = None
+    pov_instruction: str | None = None
 
 
 class ScriptGenerateResponse(BaseModel):

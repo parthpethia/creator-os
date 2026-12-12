@@ -1,41 +1,37 @@
 from __future__ import annotations
 
 import logging
-from uuid import UUID
 from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
 
-from app.repos.supabase_client import SupabaseRepoClient
+from app.repos.supabase_client import RepositoryError, SupabaseRepoClient
 from app.schemas.workspace import WorkspaceStateOut, WorkspaceStateUpdateIn
 
 logger = logging.getLogger(__name__)
 
 
 class WorkspaceRepository:
-    _in_memory_store: dict[str, WorkspaceStateOut] = {}
+    """Authoritative repository for ``workspace_state``."""
 
     def __init__(self) -> None:
         self.db = SupabaseRepoClient.from_settings()
 
     async def get_by_user_id(self, user_id: UUID) -> WorkspaceStateOut:
         u_key = str(user_id)
-        if u_key in self._in_memory_store:
-            return self._in_memory_store[u_key]
-
         try:
             self.db.ensure_user_row(user_id=user_id)
             res = (
                 self.db.client.table("workspace_state")
                 .select("*")
                 .eq("user_id", u_key)
+                .limit(1)
                 .execute()
             )
-            rows = res.data or []
+            rows = self.db.ensure_data(res, "Failed to fetch workspace state")
             if rows:
-                state = self._to_schema(rows[0])
-                self._in_memory_store[u_key] = state
-                return state
+                return self._to_schema(rows[0])
 
-            # Create default workspace state row
             default_row = {
                 "user_id": u_key,
                 "onboarding_status": "not_started",
@@ -46,18 +42,15 @@ class WorkspaceRepository:
                 "dna_version": 0,
                 "first_ideas_generated": False,
                 "first_script_created": False,
+                "preferred_content_style": "mixed",
             }
             insert_res = self.db.client.table("workspace_state").insert(default_row).execute()
-            if insert_res.data:
-                state = self._to_schema(insert_res.data[0])
-                self._in_memory_store[u_key] = state
-                return state
+            inserted = self.db.ensure_data(insert_res, "Failed to initialize workspace state")
+            return self._to_schema(inserted[0])
+        except RepositoryError:
+            raise
         except Exception as exc:
-            logger.debug("Database read failed for workspace_state, using in-memory: %s", exc)
-
-        default_state = WorkspaceStateOut(user_id=user_id)
-        self._in_memory_store[u_key] = default_state
-        return default_state
+            raise RepositoryError(f"Failed to load workspace state: {exc}") from exc
 
     async def update_state(self, user_id: UUID, updates: WorkspaceStateUpdateIn) -> WorkspaceStateOut:
         current = await self.get_by_user_id(user_id)
@@ -67,33 +60,32 @@ class WorkspaceRepository:
         if not update_dict:
             return current
 
-        # Apply to in-memory model
-        current_data = current.model_dump()
-        current_data.update(update_dict)
-        current_data["updated_at"] = datetime.now(timezone.utc)
-        updated_state = WorkspaceStateOut(**current_data)
-        self._in_memory_store[u_key] = updated_state
+        update_payload: dict[str, Any] = {}
+        for k, v in update_dict.items():
+            if isinstance(v, datetime):
+                update_payload[k] = v.isoformat()
+            else:
+                update_payload[k] = v
+        update_payload["updated_at"] = datetime.now(timezone.utc).isoformat()
 
         try:
             self.db.ensure_user_row(user_id=user_id)
-            update_payload = {k: v for k, v in update_dict.items() if v is not None}
-            update_payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             res = (
                 self.db.client.table("workspace_state")
                 .upsert({"user_id": u_key, **update_payload}, on_conflict="user_id")
                 .execute()
             )
-            if res.data:
-                return self._to_schema(res.data[0])
+            rows = self.db.ensure_data(res, "Failed to update workspace state")
+            return self._to_schema(rows[0])
+        except RepositoryError:
+            raise
         except Exception as exc:
-            logger.debug("Database update failed for workspace_state, retained in memory: %s", exc)
-
-        return updated_state
+            raise RepositoryError(f"Failed to update workspace state: {exc}") from exc
 
     @staticmethod
-    def _to_schema(row: dict) -> WorkspaceStateOut:
+    def _to_schema(row: dict[str, Any]) -> WorkspaceStateOut:
         return WorkspaceStateOut(
-            user_id=UUID(row["user_id"]),
+            user_id=UUID(str(row["user_id"])),
             onboarding_status=row.get("onboarding_status", "not_started"),
             profile_complete=bool(row.get("profile_complete", False)),
             platform_connected=bool(row.get("platform_connected", False)),
@@ -102,6 +94,9 @@ class WorkspaceRepository:
             dna_version=int(row.get("dna_version", 0)),
             first_ideas_generated=bool(row.get("first_ideas_generated", False)),
             first_script_created=bool(row.get("first_script_created", False)),
+            last_processed_at=row.get("last_processed_at"),
+            last_error=row.get("last_error"),
+            preferred_content_style=row.get("preferred_content_style") or "mixed",
             created_at=row.get("created_at"),
             updated_at=row.get("updated_at"),
         )

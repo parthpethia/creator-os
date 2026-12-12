@@ -13,6 +13,7 @@ import {
   generateIdeas,
   getLatestDNA,
   getLatestIdeas,
+  getWorkspaceState,
   saveIdea,
   createCustomIdea,
   regenerateSimilarIdea,
@@ -218,15 +219,16 @@ export default function IdeaLabPage() {
       const uploadState = getContinuityJson<UploadState>(userId, UPLOAD_KEY);
       if (uploadState?.contentStyle) setContentStyle(uploadState.contentStyle);
 
-      const cachedProfile = getContinuityJson<CreatorProfileOut>(userId, DNA_PROFILE_KEY);
-      if (cachedProfile) {
-        setProfile(cachedProfile);
-        setContinuityString(userId, DNA_READY_KEY, "true");
-        setReady(true);
-        setDnaRestoreChecked(true);
-      } else if (authToken) {
+      if (authToken) {
         try {
-          const latestDna = await getLatestDNA({ userId, authToken });
+          const [latestDna, wsState] = await Promise.all([
+            getLatestDNA({ userId, authToken }),
+            getWorkspaceState({ authToken }).catch(() => null),
+          ]);
+          const serverStyle = wsState?.preferred_content_style || latestDna.profile?.preferred_content_style;
+          if (serverStyle === "short-form" || serverStyle === "long-form" || serverStyle === "mixed") {
+            setContentStyle(serverStyle);
+          }
           if (latestDna.profile) {
             setProfile(latestDna.profile);
             setReady(true);

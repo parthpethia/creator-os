@@ -17,6 +17,19 @@ os.environ["GOOGLE_API_KEY"] = ""
 # Ensure app module is importable in tests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Wire deterministic in-memory Supabase table simulator ONLY for the offline CI fixture.
+if os.environ.get("SUPABASE_URL") == "https://mock-project.supabase.co":
+    from tests.in_memory_supabase import InMemorySupabaseClient
+    from app.repos.supabase_client import SupabaseRepoClient
+
+    _shared_fake_client = InMemorySupabaseClient()
+
+    @classmethod  # type: ignore[misc]
+    def _fake_from_settings(cls) -> SupabaseRepoClient:
+        return cls(client=_shared_fake_client)  # type: ignore[arg-type]
+
+    SupabaseRepoClient.from_settings = _fake_from_settings  # type: ignore[method-assign]
+
 try:
     from app.core.config import get_settings
     get_settings.cache_clear()
@@ -27,6 +40,11 @@ except Exception:
 @pytest.fixture(autouse=True)
 def reset_in_memory_stores():
     """Reset all in-memory repository fallback stores and dependency overrides before each test to guarantee test isolation."""
+    try:
+        from tests.in_memory_supabase import InMemorySupabaseClient
+        InMemorySupabaseClient.reset()
+    except Exception:
+        pass
     try:
         from app.main import app
         app.dependency_overrides.clear()

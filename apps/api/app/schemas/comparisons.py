@@ -45,6 +45,7 @@ class ComparisonOut(BaseModel):
 class ComparisonGenerateRequest(BaseModel):
     idea_id: UUID
     selected_format: Literal["short-form", "long-form", "carousel", "thread"]
+    pov_instruction: Optional[str] = None
 
 
 class ComparisonActionRequest(BaseModel):

@@ -24,9 +24,23 @@ async def analyze_dna(
     payload: DnaAnalyzeRequest,
     user_id: Annotated[UUID, Depends(get_current_user_id)],
 ) -> DnaAnalyzeResponse:
-    del payload
-    profile, based_on_script_count = await dna_service.analyze(user_id=user_id)
-    return DnaAnalyzeResponse(profile=profile, based_on_script_count=based_on_script_count)
+    try:
+        profile, based_on_script_count, created_new, reused_existing, analysis_mode = await dna_service.analyze_with_meta(
+            user_id=user_id,
+            force=payload.force,
+        )
+        return DnaAnalyzeResponse(
+            profile=profile,
+            based_on_script_count=based_on_script_count,
+            created_new_version=created_new,
+            reused_existing=reused_existing,
+            analysis_mode=analysis_mode,
+        )
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Creator DNA persistence failed. Please retry.",
+        ) from exc
 
 
 @router.get("/latest", response_model=DnaLatestResponse)
@@ -61,12 +75,13 @@ async def list_dna_versions(
     raw_versions = await dna_service.list_versions(user_id=user_id)
     parsed = []
     for r in raw_versions:
-        prof = await dna_service.get_version(user_id=user_id, version=r["profile_version"])
+        ver_num = r.get("version") or r.get("profile_version") or 1
+        prof = await dna_service.get_version(user_id=user_id, version=ver_num)
         if prof:
             parsed.append(
                 CreatorProfileVersionOut(
-                    version=r["profile_version"],
-                    created_at=r.get("created_at", ""),
+                    version=ver_num,
+                    created_at=str(r.get("created_at") or ""),
                     profile=prof,
                 )
             )
@@ -92,6 +107,7 @@ async def get_dna_version(
 
 from app.schemas.creator_intelligence import DNAIntelligenceOverview
 from app.services.factory import (
+    audience_personas_repo,
     creator_learning_service,
     evidence_repo,
     pattern_repo,
@@ -106,16 +122,37 @@ async def get_dna_overview(
     user_id: Annotated[UUID, Depends(get_current_user_id)],
 ) -> DNAIntelligenceOverview:
     """Comprehensive Creator DNA v2: Declared Identity + Observed Behavior + Evidence + Proposals."""
-    profile = await dna_service.get_latest(user_id=user_id)
+    try:
+        profile = await dna_service.get_latest(user_id=user_id)
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Creator DNA is temporarily unavailable.",
+        ) from exc
+
+    dna_json = dict(getattr(profile, "dna_json", None) or {}) if profile else {}
+    format_dna = dict(dna_json.get("format_dna") or {})
+    confidence_breakdown = dict(dna_json.get("confidence_breakdown") or {})
+    analysis_meta = dict(dna_json.get("analysis_meta") or {})
+
     declared = {
-        "tone": profile.tone if profile else "Unknown",
-        "hook_style": profile.hook_style if profile else "Unknown",
+        "tone": profile.tone if profile else None,
+        "hook_style": profile.hook_style if profile else None,
+        "pacing": profile.pacing if profile else None,
+        "cta_style": profile.cta_style if profile else None,
         "content_pillars": profile.content_pillars if profile else [],
         "brand_rules": getattr(profile, "brand_rules", []) if profile else [],
         "avoid_words": getattr(profile, "avoid_words", []) if profile else [],
         "preferred_words": getattr(profile, "preferred_words", []) if profile else [],
         "strategic_strengths": profile.strategic_strengths if profile else [],
         "opportunity_gaps": profile.opportunity_gaps if profile else [],
+        "creator_rules_summary": profile.creator_rules_summary if profile else [],
+        "preferred_content_style": getattr(profile, "preferred_content_style", None) if profile else None,
+        "identity": dna_json.get("identity") or {},
+        "voice": dna_json.get("voice") or {},
+        "creative_patterns": dna_json.get("creative_patterns") or {},
+        "preferences": dna_json.get("preferences") or {},
+        "provenance": dna_json.get("provenance") or {},
     }
 
     # Fetch patterns
@@ -146,23 +183,38 @@ async def get_dna_overview(
     evidence_count = await evidence_repo.count_by_user(user_id=user_id)
     recent_runs = await creator_learning_runs_repo.list_by_user(user_id=user_id, limit=5)
 
+    audience_hypothesis = None
+    try:
+        persona = await audience_personas_repo.get_default(user_id=user_id)
+        if persona is not None:
+            audience_hypothesis = persona.model_dump(mode="json")
+    except RepositoryError:
+        audience_hypothesis = None
+
     return DNAIntelligenceOverview(
         declared_identity=declared,
         observed_behavior={
             "total_patterns_tracked": len(all_patterns),
             "working_patterns_count": len(working),
             "weak_patterns_count": len(weak),
-            "status": "Active Intelligence",
+            "status": "Active Intelligence" if profile else "Awaiting Content",
         },
         working_patterns=working,
         weak_patterns=weak,
         emerging_patterns=emerging,
         active_strategy=active_strategy,
         learning_proposals=proposals,
-        dna_confidence_score=profile.confidence_score if profile else 50,
-        profile_version=profile.profile_version if profile else 1,
+        dna_confidence_score=profile.confidence_score if profile else 0,
+        profile_version=profile.profile_version if profile else 0,
         total_evidence_count=evidence_count,
         recent_runs=recent_runs,
+        has_profile=profile is not None,
+        preferred_content_style=getattr(profile, "preferred_content_style", None) if profile else None,
+        dna_json=dna_json,
+        format_dna=format_dna,
+        confidence_breakdown=confidence_breakdown,
+        analysis_meta=analysis_meta,
+        audience_hypothesis=audience_hypothesis,
     )
 
 

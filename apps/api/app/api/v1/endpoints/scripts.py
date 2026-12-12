@@ -36,6 +36,8 @@ async def upload_scripts(
     try:
         uploaded = await scripts_service.upload_scripts(user_id=user_id, items=payload.scripts)
         return ScriptUploadResponse(uploaded_count=len(uploaded), scripts=uploaded)
+    except HTTPException:
+        raise
     except RepositoryError as exc:
         logger.error(f"[Scripts Endpoint] Upload repository failure: {str(exc)}", exc_info=True)
         raise HTTPException(

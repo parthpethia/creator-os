@@ -1,7 +1,12 @@
 from collections.abc import Sequence
+import logging
 from uuid import UUID
 
 from fastapi import HTTPException, status
+
+from app.repos.supabase_client import RepositoryError
+
+logger = logging.getLogger(__name__)
 
 from app.schemas.dna import CreatorProfileOut
 from app.repos.creator_profiles_repo import CreatorProfilesRepository
@@ -285,6 +290,8 @@ class IdeasService:
                 niche=niche,
                 content_style=content_style,
             )
+        except RepositoryError:
+            raise
         except Exception as exc:
             logger.warning("Idea intelligence pipeline error: %s, using fallback", exc)
             ideas = []

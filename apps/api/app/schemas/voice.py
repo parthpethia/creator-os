@@ -31,13 +31,19 @@ class VoiceChunk(BaseModel):
 
 
 class EmbeddedChunk(BaseModel):
-    """A VoiceChunk paired with its embedding vector."""
+    """A VoiceChunk paired with optional embedding vector."""
 
     text_chunk: str
     chunk_type: str
     source_type: str = "upload"
+    content_id: UUID | None = None
+    content_format: str = "unknown"
+    language: str | None = None
+    embedding_status: str = "unavailable"  # ready | unavailable | failed
+    embedding_model: str | None = None
+    processing_version: str = "v2"
     token_count: int = 0
-    embedding: list[float] = Field(default_factory=list)
+    embedding: list[float] | None = None
     metadata: dict = Field(default_factory=dict)
 
 
@@ -154,9 +160,12 @@ class VoiceContext(BaseModel):
     prior_script_count: int = 0
     # Upgrade 6: A/B tracking
     voice_context_enabled: bool = True
-    # Upgrade 12: retrieval strength
-    retrieval_strength: str = "strong"  # "strong" | "weak" | "disabled"
+    # Upgrade 12: retrieval strength & mode
+    retrieval_strength: str = "strong"  # "strong" | "weak" | "disabled" | "lexical_fallback"
+    retrieval_mode: str = "semantic"  # "semantic" | "lexical_fallback" | "disabled"
+    semantic_available: bool = False
     avg_similarity: float = 0.0
     # Upgrade 13: explicit reason when voice is disabled
     voice_disabled_reason: str = ""  # "no_voice_data" | "low_similarity" | "ab_override_off" | ""
+    retrieved_examples: list[dict] = Field(default_factory=list)
 

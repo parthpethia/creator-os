@@ -16,6 +16,7 @@ export type ScriptUploadItemIn = {
   file_type?: string | null;
   raw_text?: string | null;
   storage_path?: string | null;
+  preferred_content_style?: string | null;
 };
 
 export type ScriptUploadRequest = {
@@ -24,11 +25,21 @@ export type ScriptUploadRequest = {
 
 export type UploadedScriptOut = EntityBase & {
   user_id: UUID;
-  source_type: ScriptSourceType;
+  source_id?: UUID | null;
+  source_type: ScriptSourceType | string;
   file_name?: string | null;
   file_type?: string | null;
   storage_path?: string | null;
   raw_text?: string | null;
+  normalized_text?: string | null;
+  title?: string | null;
+  language?: string | null;
+  content_format?: string | null;
+  content_type?: string | null;
+  pov_type?: string | null;
+  duration_seconds?: number | null;
+  transcript_segments?: Array<{ start: number; duration: number; text: string }> | null;
+  understanding_json?: Record<string, any>;
   processing_status: string;
   script_word_count: number;
 };
@@ -40,6 +51,7 @@ export type ScriptUploadResponse = {
 
 export type DnaAnalyzeRequest = {
   refresh?: boolean;
+  force?: boolean;
 };
 
 export type CreatorProfileOut = EntityBase & {
@@ -56,6 +68,12 @@ export type CreatorProfileOut = EntityBase & {
   brand_rules?: string[];
   avoid_words?: string[];
   preferred_words?: string[];
+  preferred_content_style?: string | null;
+  dna_json?: Record<string, any>;
+  format_dna?: Record<string, any>;
+  field_provenance?: Record<string, string>;
+  analysis_meta?: Record<string, any>;
+  confidence_breakdown?: Record<string, any>;
   confidence_score: number;
   profile_version?: number;
 };
@@ -70,11 +88,15 @@ export type CreatorProfileUpdateRequest = {
   brand_rules?: string[];
   avoid_words?: string[];
   preferred_words?: string[];
+  preferred_content_style?: string | null;
 };
 
 export type DnaAnalyzeResponse = {
   profile: CreatorProfileOut;
   based_on_script_count: number;
+  created_new_version?: boolean;
+  reused_existing?: boolean;
+  analysis_mode?: string;
 };
 
 export type DnaLatestResponse = {
@@ -164,6 +186,8 @@ export type EvidenceOut = EntityBase & {
 };
 
 export type DNAIntelligenceOverview = {
+  has_profile?: boolean;
+  preferred_content_style?: string | null;
   declared_identity: Record<string, any>;
   observed_behavior: Record<string, any>;
   working_patterns: CreatorPatternOut[];
@@ -175,6 +199,11 @@ export type DNAIntelligenceOverview = {
   profile_version: number;
   total_evidence_count: number;
   recent_runs: any[];
+  format_dna?: Record<string, any>;
+  confidence_breakdown?: Record<string, any>;
+  analysis_meta?: Record<string, any>;
+  dna_json?: Record<string, any>;
+  audience_hypothesis?: AudiencePersonaOut | null;
 };
 
 export type CustomIdeaRequest = {
@@ -192,6 +221,7 @@ export type IdeasGenerateResponse = {
 export type ScriptGenerateRequest = {
   idea_id: UUID;
   selected_format: ScriptFormat;
+  pov_instruction?: string | null;
   make_more_viral?: boolean;
   make_more_authority_driven?: boolean;
 };
@@ -200,6 +230,7 @@ export type GeneratedScriptOut = EntityBase & {
   user_id: UUID;
   idea_id: UUID;
   selected_format: string;
+  pov_instruction?: string | null;
   title: string;
   hook: string;
   body: string;
@@ -284,6 +315,20 @@ export type AudiencePersonaOut = EntityBase & {
   messaging_recommendations: string[];
   platforms: string[];
   confidence_score: number;
+  is_hypothesis?: boolean;
+  inference_method?: string;
+  creator_overrides?: Record<string, string>;
+};
+
+export type AudienceUpdateRequest = {
+  name?: string;
+  sophistication_level?: "beginner" | "intermediate" | "advanced";
+  emotional_drivers?: string[];
+  pain_points?: string[];
+  aspiration_themes?: string[];
+  resonance_themes?: string[];
+  messaging_recommendations?: string[];
+  platforms?: string[];
 };
 
 export type AudienceAnalyzeResponse = {
@@ -380,6 +425,7 @@ export type ComparisonOut = EntityBase & {
 export type ComparisonGenerateRequest = {
   idea_id: UUID;
   selected_format: ScriptFormat;
+  pov_instruction?: string | null;
 };
 
 export type ComparisonActionRequest = {
@@ -569,12 +615,25 @@ export type OpportunityExpansionGenerateResponse = {
 
 export type WorkspaceStateOut = {
   user_id: UUID;
-  onboarding_status: "not_started" | "profile_created" | "content_uploaded" | "dna_generated" | "completed";
+  onboarding_status:
+    | "empty"
+    | "not_started"
+    | "profile_created"
+    | "content_uploaded"
+    | "content_processing"
+    | "content_ready"
+    | "dna_processing"
+    | "dna_generated"
+    | "ready"
+    | "completed";
   profile_complete: boolean;
   platform_connected: boolean;
   corpus_ready: boolean;
-  dna_status: "pending" | "ready" | "failed";
+  dna_status: "pending" | "processing" | "ready" | "failed";
   dna_version: number;
+  preferred_content_style?: string | null;
+  last_processed_at?: string | null;
+  last_error?: string | null;
   first_ideas_generated: boolean;
   first_script_created: boolean;
   created_at?: string | null;

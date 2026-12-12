@@ -1,65 +1,50 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID
 
-from app.repos.supabase_client import SupabaseRepoClient
+from app.repos.supabase_client import RepositoryError, SupabaseRepoClient
 from app.schemas.scripts import GeneratedScriptOut
 
 
 class GeneratedScriptsRepository:
-    _in_memory_store: dict[str, GeneratedScriptOut] = {}
+    """Authoritative repository for ``generated_scripts``."""
 
     def __init__(self) -> None:
         self.db = SupabaseRepoClient.from_settings()
 
     async def get_by_id(self, script_id: UUID, user_id: UUID) -> GeneratedScriptOut | None:
-        s_key = str(script_id)
-        if s_key in self._in_memory_store:
-            script = self._in_memory_store[s_key]
-            if str(script.user_id) == str(user_id):
-                return script
-
         try:
             res = (
                 self.db.client.table("generated_scripts")
                 .select("*")
                 .eq("id", str(script_id))
                 .eq("user_id", str(user_id))
+                .limit(1)
                 .execute()
             )
-            rows = res.data or []
-            if rows:
-                return self._to_schema(rows[0])
-        except Exception:
-            pass
-        return self._in_memory_store.get(s_key)
+            rows = self.db.ensure_data(res, "Failed to fetch generated script")
+            return self._to_schema(rows[0]) if rows else None
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to fetch generated script: {exc}") from exc
 
     async def create(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
-        s_key = str(script.id)
-        self._in_memory_store[s_key] = script
-
         self.db.ensure_user_row(user_id=user_id)
         payload = self._to_row(user_id=user_id, script=script, status="draft")
         try:
             response = self.db.client.table("generated_scripts").insert(payload).execute()
             rows = self.db.ensure_data(response, "Failed to create generated script")
             return self._to_schema(rows[0])
-        except Exception:
-            return script
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to create generated script: {exc}") from exc
 
-    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[Any]:
-        u_key = str(user_id)
-        mem_matches = []
-        for val in self._in_memory_store.values():
-            items = val if isinstance(val, list) else [val]
-            for s in items:
-                s_uid = str(getattr(s, "user_id", s.get("user_id") if isinstance(s, dict) else ""))
-                if s_uid == u_key:
-                    mem_matches.append(s)
-        if mem_matches:
-            return mem_matches[:limit]
-
+    async def list_latest_by_user(self, user_id: UUID, limit: int = 10) -> list[GeneratedScriptOut]:
         try:
             response = (
                 self.db.client.table("generated_scripts")
@@ -71,16 +56,15 @@ class GeneratedScriptsRepository:
             )
             rows = self.db.ensure_data(response, "Failed to list latest generated scripts")
             return [self._to_schema(row) for row in rows]
-        except Exception:
-            return mem_matches[:limit]
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to list latest generated scripts: {exc}") from exc
 
-    async def list_by_user(self, user_id: UUID, limit: int = 100) -> list[Any]:
+    async def list_by_user(self, user_id: UUID, limit: int = 100) -> list[GeneratedScriptOut]:
         return await self.list_latest_by_user(user_id=user_id, limit=limit)
 
     async def save_draft(self, user_id: UUID, script: GeneratedScriptOut) -> GeneratedScriptOut:
-        s_key = str(script.id)
-        self._in_memory_store[s_key] = script
-
         self.db.ensure_user_row(user_id=user_id)
         payload = self._to_row(user_id=user_id, script=script, status="draft")
         try:
@@ -91,21 +75,16 @@ class GeneratedScriptsRepository:
             )
             rows = self.db.ensure_data(response, "Failed to save generated script draft")
             return self._to_schema(rows[0])
-        except Exception:
-            return script
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to save generated script draft: {exc}") from exc
 
     async def mark_published(self, user_id: UUID, script_id: UUID, export_payload: dict | None = None) -> GeneratedScriptOut:
+        del export_payload
         return await self.publish(user_id=user_id, script_id=script_id)
 
     async def publish(self, user_id: UUID, script_id: UUID) -> GeneratedScriptOut:
-        from datetime import datetime, timezone
-        s_key = str(script_id)
-        if s_key in self._in_memory_store:
-            script = self._in_memory_store[s_key]
-            script.is_published = True
-            script.published_at = datetime.now(timezone.utc)
-            script.generation_status = "exported"
-
         self.db.ensure_user_row(user_id=user_id)
         try:
             response = (
@@ -113,25 +92,26 @@ class GeneratedScriptsRepository:
                 .update({
                     "is_published": True,
                     "published_at": datetime.now(timezone.utc).isoformat(),
-                    "generation_status": "exported"
+                    "generation_status": "exported",
                 })
                 .eq("id", str(script_id))
+                .eq("user_id", str(user_id))
                 .execute()
             )
             rows = self.db.ensure_data(response, "Failed to publish generated script")
+            if not rows:
+                raise RepositoryError(f"Generated script {script_id} not found for user {user_id}")
             return self._to_schema(rows[0])
-        except Exception:
-            if s_key in self._in_memory_store:
-                return self._in_memory_store[s_key]
+        except RepositoryError:
             raise
-
+        except Exception as exc:
+            raise RepositoryError(f"Failed to publish generated script: {exc}") from exc
 
     @staticmethod
-    def _to_row(user_id: UUID, script: GeneratedScriptOut, status: str = "draft") -> dict:
+    def _to_row(user_id: UUID, script: GeneratedScriptOut, status: str = "draft") -> dict[str, Any]:
         structure_json = dict(script.structure_json)
         structure_json["_creator_notes"] = script.creator_notes
         structure_json["_export_payload"] = script.export_payload
-        # Sprint 4: Voice intelligence + trace metadata.
         structure_json["_voice_intelligence"] = {
             "voice_confidence_used": script.voice_confidence_used,
             "prior_script_count": script.prior_script_count,
@@ -139,15 +119,11 @@ class GeneratedScriptsRepository:
             "dominant_tone_used": script.dominant_tone_used,
             "top_patterns_used": script.top_patterns_used,
             "voice_context_enabled": script.voice_context_enabled,
-            # Upgrade 12: strength label
             "retrieval_strength": script.retrieval_strength,
-            # Upgrade 13: disabled reason
             "voice_disabled_reason": script.voice_disabled_reason,
-            # Upgrade 15: comparison metadata
             "primary_pattern": "",
             "secondary_pattern": "",
         }
-        # Sprint 6: Performance intelligence
         structure_json["_performance_intelligence"] = {
             "performance_confidence": script.performance_confidence,
             "best_performing_pattern_used": script.best_performing_pattern_used,
@@ -157,6 +133,7 @@ class GeneratedScriptsRepository:
             "user_id": str(user_id),
             "idea_id": str(script.idea_id) if script.idea_id else None,
             "format": script.selected_format,
+            "pov_instruction": script.pov_instruction,
             "title": script.title,
             "hook": script.hook,
             "body": script.body,
@@ -183,10 +160,7 @@ class GeneratedScriptsRepository:
             structure = {}
 
         creator_notes_raw = structure.pop("_creator_notes", [])
-        if isinstance(creator_notes_raw, list):
-            creator_notes = [str(item) for item in creator_notes_raw]
-        else:
-            creator_notes = []
+        creator_notes = [str(item) for item in creator_notes_raw] if isinstance(creator_notes_raw, list) else []
         export_payload = structure.pop("_export_payload", {})
         if not isinstance(export_payload, dict):
             export_payload = {}
@@ -196,10 +170,8 @@ class GeneratedScriptsRepository:
                 filtered_structure[key] = [str(item) for item in value]
         return filtered_structure, creator_notes, {str(k): str(v) for k, v in export_payload.items()}
 
-    def _to_schema(self, row: dict) -> GeneratedScriptOut:
+    def _to_schema(self, row: dict[str, Any]) -> GeneratedScriptOut:
         structure, creator_notes, export_payload = self._parse_structure(row.get("structure_json"))
-
-        # Sprint 4: Read voice intelligence from structure_json.
         raw_structure = row.get("structure_json")
         if isinstance(raw_structure, str):
             try:
@@ -211,8 +183,6 @@ class GeneratedScriptsRepository:
         vi = raw_structure.get("_voice_intelligence", {})
         if not isinstance(vi, dict):
             vi = {}
-
-        # Sprint 6: Performance intelligence
         pi = raw_structure.get("_performance_intelligence", {})
         if not isinstance(pi, dict):
             pi = {}
@@ -222,6 +192,7 @@ class GeneratedScriptsRepository:
             user_id=row["user_id"],
             idea_id=row.get("idea_id"),
             selected_format=row["format"],
+            pov_instruction=row.get("pov_instruction"),
             title=row.get("title") or "",
             hook=row.get("hook") or "",
             body=row.get("body") or "",
@@ -244,9 +215,8 @@ class GeneratedScriptsRepository:
             strategic_alignment_score=row.get("strategic_alignment_score") or 0,
             export_payload=export_payload,
             generation_status=row.get("generation_status") or "draft",
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-            # Sprint 4: Voice intelligence metadata (safe defaults for old rows).
+            created_at=row.get("created_at") or datetime.now(timezone.utc),
+            updated_at=row.get("updated_at") or row.get("created_at") or datetime.now(timezone.utc),
             voice_confidence_used=vi.get("voice_confidence_used", 0),
             prior_script_count=vi.get("prior_script_count", 0),
             retrieved_chunk_count=vi.get("retrieved_chunk_count", 0),
@@ -259,8 +229,7 @@ class GeneratedScriptsRepository:
             published_at=row.get("published_at"),
             performance_confidence=pi.get("performance_confidence", 0),
             best_performing_pattern_used=pi.get("best_performing_pattern_used", ""),
+            social_content_id=row.get("social_content_id"),
+            publication_status=row.get("publication_status"),
+            external_url=row.get("external_url"),
         )
-
-
-
-

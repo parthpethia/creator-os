@@ -57,6 +57,22 @@ class AudiencePersonaOut(EntityBase):
         le=100,
         description="How confident CreatorOS is in this persona (0-100).",
     )
+    is_hypothesis: bool = True
+    inference_method: str = "deterministic_content_signal"
+    creator_overrides: dict = Field(default_factory=dict)
+
+
+class AudienceUpdateRequest(BaseModel):
+    """Allow creator to correct or confirm audience persona hypotheses."""
+
+    name: str | None = None
+    sophistication_level: str | None = None
+    emotional_drivers: list[str] | None = None
+    pain_points: list[str] | None = None
+    aspiration_themes: list[str] | None = None
+    resonance_themes: list[str] | None = None
+    messaging_recommendations: list[str] | None = None
+    platforms: list[str] | None = None
 
 
 # ---------------------------------------------------------------------------

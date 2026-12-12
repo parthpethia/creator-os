@@ -217,7 +217,7 @@ class AttributionService:
 
             results.append({
                 "idea_id": str(idea_id),
-                "script_id": str(script.get("id")),
+                "script_id": str(script_id),
                 "social_content_id": str(c_id),
                 "outcome_status": outcome_status,
                 "views": views,

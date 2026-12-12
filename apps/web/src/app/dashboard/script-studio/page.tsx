@@ -22,6 +22,7 @@ import { PerformanceReviewPanel } from "../../../components/script-studio/Perfor
 import type { IdeaFormat } from "../../../components/ideas/idea-types";
 import {
   ApiError,
+  generateScript,
   getLatestScript,
   saveDraftScript,
   publishScript,
@@ -73,6 +74,7 @@ export default function ScriptStudioPage() {
   const { user, session, isLoading } = useUserContext();
   const [idea, setIdea] = useState<ScriptIdeaContext | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<IdeaFormat>("Short-form");
+  const [selectedPov, setSelectedPov] = useState<string>("");
   const [comparison, setComparison] = useState<ComparisonOut | null>(null);
   const [generatedScript, setGeneratedScript] = useState<GeneratedScriptOut | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -240,22 +242,45 @@ export default function ScriptStudioPage() {
   const activeModeLabel = "Comparative Mode Active";
 
   const runGeneration = async () => {
-    if (!idea || !userId || !authToken) return;
+    const targetIdea = effectiveIdea;
+    if (!targetIdea || !userId || !authToken) return;
     setErrorMessage(null);
     setStatusMessage(null);
     setIsGenerating(true);
     setComparison(null);
     try {
+      if (selectedPov) {
+        const res = await generateScript(
+          {
+            idea_id: targetIdea.id,
+            selected_format: toApiFormat(selectedFormat),
+            pov_instruction: selectedPov,
+          },
+          { userId, authToken },
+        );
+        trackFunnelEvent("first_script_produced", { surface: "dashboard" });
+        setGeneratedScript(res.script);
+        setEditableTitle(res.script.title || "");
+        setEditableHook(res.script.hook || "");
+        setEditableBody(res.script.body || "");
+        setEditableCta(res.script.cta || "");
+        setSaveStatus("saved");
+        setContinuityJson(userId, GENERATED_SCRIPT_KEY, res.script);
+        setStatusMessage(`Generated ${selectedFormat} draft with ${selectedPov.replace(/_/g, " ")} perspective.`);
+        return;
+      }
+
       const response = await generateComparisons(
         {
-          idea_id: idea.id,
+          idea_id: targetIdea.id,
           selected_format: toApiFormat(selectedFormat),
+          pov_instruction: selectedPov || null,
         },
         { userId, authToken },
       );
       setComparison(response);
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Comparison generation failed. Please retry.");
+      setErrorMessage(error instanceof ApiError ? error.message : "Script generation failed. Please retry.");
       setGeneratedScript(null);
     } finally {
       setIsGenerating(false);
@@ -502,6 +527,29 @@ export default function ScriptStudioPage() {
         <div className="space-y-6">
           {effectiveIdea ? <SelectedIdeaContext idea={effectiveIdea} /> : null}
           <FormatSelector format={selectedFormat} onChange={setSelectedFormat} />
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-white">Point of View (POV)</p>
+                <p className="text-xs text-slate-400">
+                  Separate from script length/format — controls narrative perspective.
+                </p>
+              </div>
+              <select
+                value={selectedPov}
+                onChange={(e) => setSelectedPov(e.target.value)}
+                aria-label="Point of View instruction"
+                className="rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
+              >
+                <option value="">Auto (match Creator DNA)</option>
+                <option value="first_person">First-person (I / My experience)</option>
+                <option value="second_person">Second-person (Direct to viewer)</option>
+                <option value="third_person">Third-person (Editorial / Case study)</option>
+                <option value="narrative">Story-driven Narrative</option>
+                <option value="observational">Observational Commentary</option>
+              </select>
+            </div>
+          </section>
           {!generatedScript && !comparison ? (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6">
               <p className="text-sm text-slate-300">
@@ -537,12 +585,19 @@ export default function ScriptStudioPage() {
 
           {generatedScript && (
             <div className="rounded-2xl border border-cyan-400/25 bg-cyan-950/25 p-4 text-xs text-cyan-200 space-y-1.5 backdrop-blur-sm">
-              <p className="font-bold text-cyan-300">Why this script was generated:</p>
+              <p className="font-bold text-cyan-300">Why this script sounds like you:</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-300">
-                <p>✓ Matches your conversational, analytical tone</p>
-                <p>✓ Uses your strongest hook pattern (Question + Consequence)</p>
-                <p>✓ Targets your strongest content pillar</p>
-                <p>✓ Uses a topic with current momentum</p>
+                <p>✓ Tone anchored: {generatedScript.dominant_tone_used || "Derived from Creator DNA"}</p>
+                <p>
+                  ✓ Patterns: {generatedScript.top_patterns_used?.length ? generatedScript.top_patterns_used.join(", ") : "Core Creator DNA rules"}
+                </p>
+                <p>
+                  ✓ Voice chunks used: {generatedScript.retrieved_chunk_count} ({generatedScript.retrieval_strength || "adaptive"})
+                </p>
+                <p>
+                  ✓ Format &amp; POV: {generatedScript.selected_format}
+                  {generatedScript.pov_instruction ? ` · ${generatedScript.pov_instruction.replace(/_/g, " ")}` : ""}
+                </p>
               </div>
             </div>
           )}

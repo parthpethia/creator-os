@@ -35,6 +35,7 @@ class ComparisonsService:
         req_baseline = ScriptGenerateRequest(
             idea_id=request.idea_id,
             selected_format=request.selected_format,
+            pov_instruction=request.pov_instruction,
             use_voice_context=False,
             use_audience_context=False,
             use_performance_context=False,
@@ -43,6 +44,7 @@ class ComparisonsService:
         req_voice = ScriptGenerateRequest(
             idea_id=request.idea_id,
             selected_format=request.selected_format,
+            pov_instruction=request.pov_instruction,
             use_voice_context=True,
             use_audience_context=False,
             use_performance_context=False,
@@ -51,6 +53,7 @@ class ComparisonsService:
         req_voice_audience = ScriptGenerateRequest(
             idea_id=request.idea_id,
             selected_format=request.selected_format,
+            pov_instruction=request.pov_instruction,
             use_voice_context=True,
             use_audience_context=True,
             use_performance_context=False,
@@ -59,6 +62,7 @@ class ComparisonsService:
         req_perf_opt = ScriptGenerateRequest(
             idea_id=request.idea_id,
             selected_format=request.selected_format,
+            pov_instruction=request.pov_instruction,
             use_voice_context=True,
             use_audience_context=True,
             use_performance_context=True,

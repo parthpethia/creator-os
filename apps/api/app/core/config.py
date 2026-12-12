@@ -37,7 +37,7 @@ class Settings:
             origin.strip()
             for origin in getenv(
                 "CORS_ALLOWED_ORIGINS",
-                "http://localhost:3000,https://creatoros.pethiya.com",
+                "http://localhost:3000,https://creator-os-gules.vercel.app,https://creatoros.pethiya.com",
             ).split(",")
             if origin.strip()
         ]

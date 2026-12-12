@@ -264,79 +264,120 @@ def chunk_script(
     text: str,
     *,
     script_index: int = 0,
+    sections: list[dict] | None = None,
+    content_format: str = "unknown",
+    language: str | None = None,
 ) -> list[VoiceChunk]:
-    """Chunk a single script into typed segments.
+    """Chunk a single script into meaningful typed segments.
 
-    Returns a list of VoiceChunk objects with metadata preserving
-    the original script excerpt and chunk position for source-of-truth
-    traceability.
+    When structured ``sections`` from ContentUnderstandingService are provided,
+    maps them into meaningful creator-style chunks (hook, explanation,
+    storytelling, example, cta, vocabulary) while keeping backward-compatible
+    sentence chunking when ``sections`` is omitted.
     """
     text = text.strip()
     if not text:
         return []
 
-    sentences = _split_sentences(text)
-    if not sentences:
-        return []
-
-    # --- Extract structural segments ---
-    hook_text, hook_consumed = _extract_hook(sentences)
-    cta_text, cta_consumed = _extract_cta(sentences)
-
-    # Body = everything between hook and CTA.
-    body_start = hook_consumed
-    body_end = len(sentences) - cta_consumed
-    if body_end <= body_start:
-        # Script too short — body is whatever remains after hook.
-        body_sentences = sentences[hook_consumed:]
-        cta_text = ""
-        cta_consumed = 0
-    else:
-        body_sentences = sentences[body_start:body_end]
-    body_text = " ".join(body_sentences)
-
-    # --- Build chunks with creator-truth metadata ---
     chunks: list[VoiceChunk] = []
     position = 0
 
-    if hook_text:
-        chunks.append(VoiceChunk(
-            text=hook_text,
-            chunk_type="hook",
-            token_count=len(hook_text.split()),
-            metadata={
-                "original_script_excerpt": hook_text[:300],
-                "chunk_position": position,
-                "script_index": script_index,
-            },
-        ))
-        position += 1
+    if sections:
+        section_type_map = {
+            "hook": "hook",
+            "intro": "explanation",
+            "main_body": "body",
+            "argument": "explanation",
+            "example": "example",
+            "storytelling": "storytelling",
+            "transition": "conversational",
+            "conclusion": "explanation",
+            "cta": "cta",
+        }
+        for sec in sections:
+            sec_text = str(sec.get("text") or "").strip()
+            if not sec_text:
+                continue
+            raw_type = str(sec.get("type") or "main_body")
+            chunk_type = section_type_map.get(raw_type, "body")
+            chunks.append(VoiceChunk(
+                text=sec_text,
+                chunk_type=chunk_type,
+                token_count=len(sec_text.split()),
+                metadata={
+                    "original_script_excerpt": sec_text[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "section_type": raw_type,
+                    "content_format": content_format,
+                    "language": language,
+                    "start_seconds": sec.get("start_seconds"),
+                    "end_seconds": sec.get("end_seconds"),
+                },
+            ))
+            position += 1
+    else:
+        sentences = _split_sentences(text)
+        if not sentences:
+            return []
 
-    if body_text:
-        chunks.append(VoiceChunk(
-            text=body_text,
-            chunk_type="body",
-            token_count=len(body_text.split()),
-            metadata={
-                "original_script_excerpt": body_text[:300],
-                "chunk_position": position,
-                "script_index": script_index,
-            },
-        ))
-        position += 1
+        hook_text, hook_consumed = _extract_hook(sentences)
+        cta_text, cta_consumed = _extract_cta(sentences)
 
-    if cta_text:
-        chunks.append(VoiceChunk(
-            text=cta_text,
-            chunk_type="cta",
-            token_count=len(cta_text.split()),
-            metadata={
-                "original_script_excerpt": cta_text[:300],
-                "chunk_position": position,
-                "script_index": script_index,
-            },
-        ))
-        position += 1
+        body_start = hook_consumed
+        body_end = len(sentences) - cta_consumed
+        if body_end <= body_start:
+            body_sentences = sentences[hook_consumed:]
+            cta_text = ""
+            cta_consumed = 0
+        else:
+            body_sentences = sentences[body_start:body_end]
+        body_text = " ".join(body_sentences)
+
+        if hook_text:
+            chunks.append(VoiceChunk(
+                text=hook_text,
+                chunk_type="hook",
+                token_count=len(hook_text.split()),
+                metadata={
+                    "original_script_excerpt": hook_text[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "content_format": content_format,
+                    "language": language,
+                },
+            ))
+            position += 1
+
+        if body_text:
+            chunks.append(VoiceChunk(
+                text=body_text,
+                chunk_type="body",
+                token_count=len(body_text.split()),
+                metadata={
+                    "original_script_excerpt": body_text[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "content_format": content_format,
+                    "language": language,
+                },
+            ))
+            position += 1
+
+        if cta_text:
+            chunks.append(VoiceChunk(
+                text=cta_text,
+                chunk_type="cta",
+                token_count=len(cta_text.split()),
+                metadata={
+                    "original_script_excerpt": cta_text[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "content_format": content_format,
+                    "language": language,
+                },
+            ))
+            position += 1
 
     # --- Vocabulary chunk (text representation of top words) ---
     vocab_words = extract_vocabulary(text, top_n=30)
@@ -351,7 +392,90 @@ def chunk_script(
                 "chunk_position": position,
                 "script_index": script_index,
                 "vocabulary_words": vocab_words,
+                "content_format": content_format,
+                "language": language,
             },
         ))
+
+    return chunks
+
+
+_SECTION_TO_CHUNK_TYPE: dict[str, str] = {
+    "hook": "hook",
+    "intro": "explanation",
+    "main_body": "explanation",
+    "argument": "explanation",
+    "example": "example",
+    "storytelling": "storytelling",
+    "transition": "conversational",
+    "conclusion": "explanation",
+    "cta": "cta",
+}
+
+
+def chunk_understood_content(
+    text: str,
+    *,
+    sections: list[dict] | None = None,
+    content_format: str = "unknown",
+    language: str | None = None,
+    script_index: int = 0,
+) -> list[VoiceChunk]:
+    """Create meaningful voice chunks from segmented sections (or fallback to chunk_script)."""
+    clean = (text or "").strip()
+    if not clean:
+        return []
+
+    if not sections:
+        chunks = chunk_script(clean, script_index=script_index)
+        for ch in chunks:
+            ch.metadata["content_format"] = content_format
+            if language:
+                ch.metadata["language"] = language
+        return chunks
+
+    chunks: list[VoiceChunk] = []
+    position = 0
+    for sec in sections:
+        sec_text = str(sec.get("text") or "").strip()
+        if not sec_text:
+            continue
+        sec_type = str(sec.get("type") or "main_body")
+        chunk_type = _SECTION_TO_CHUNK_TYPE.get(sec_type, "body")
+        chunks.append(
+            VoiceChunk(
+                text=sec_text,
+                chunk_type=chunk_type,
+                token_count=len(sec_text.split()),
+                metadata={
+                    "original_script_excerpt": sec_text[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "section_type": sec_type,
+                    "content_format": content_format,
+                    "language": language,
+                },
+            )
+        )
+        position += 1
+
+    vocab_words = extract_vocabulary(clean, top_n=30)
+    if vocab_words:
+        vocab_text = " ".join(vocab_words)
+        chunks.append(
+            VoiceChunk(
+                text=vocab_text,
+                chunk_type="vocabulary",
+                token_count=len(vocab_words),
+                metadata={
+                    "original_script_excerpt": clean[:300],
+                    "chunk_position": position,
+                    "script_index": script_index,
+                    "vocabulary_words": vocab_words,
+                    "content_format": content_format,
+                    "language": language,
+                },
+            )
+        )
 
     return chunks

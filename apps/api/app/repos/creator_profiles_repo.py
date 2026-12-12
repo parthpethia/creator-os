@@ -1,11 +1,18 @@
+from __future__ import annotations
+
 import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID
 
-from app.repos.supabase_client import SupabaseRepoClient
+from app.repos.supabase_client import RepositoryError, SupabaseRepoClient
 from app.schemas.dna import CreatorProfileOut
 
 
 class CreatorProfilesRepository:
+    """Authoritative repository for ``creator_profiles`` and ``creator_dna_versions``."""
+
     def __init__(self) -> None:
         self.db = SupabaseRepoClient.from_settings()
 
@@ -22,11 +29,12 @@ class CreatorProfilesRepository:
                 "brand_rules": getattr(profile, "brand_rules", []),
                 "avoid_words": getattr(profile, "avoid_words", []),
                 "preferred_words": getattr(profile, "preferred_words", []),
+                "generation_source": getattr(profile, "generation_source", "live"),
             }
         )
 
     @staticmethod
-    def _unpack_tone_summary(raw: str | None) -> dict:
+    def _unpack_tone_summary(raw: str | None) -> dict[str, Any]:
         if not raw:
             return {}
         try:
@@ -35,16 +43,26 @@ class CreatorProfilesRepository:
         except json.JSONDecodeError:
             return {}
 
-    def _to_schema(self, row: dict) -> CreatorProfileOut:
+    def _to_schema(self, row: dict[str, Any]) -> CreatorProfileOut:
         extra = self._unpack_tone_summary(row.get("tone_summary"))
+        dna_json = row.get("dna_json") or {}
+        if isinstance(dna_json, str):
+            try:
+                dna_json = json.loads(dna_json)
+            except json.JSONDecodeError:
+                dna_json = {}
+        if not isinstance(dna_json, dict):
+            dna_json = {}
+
+        now_iso = datetime.now(timezone.utc).isoformat()
         return CreatorProfileOut(
             id=row["id"],
             user_id=row["user_id"],
-            tone=extra.get("tone") or row.get("tone_summary") or "Unknown tone",
-            hook_style=row.get("hook_style") or "Unknown hook style",
+            tone=extra.get("tone") or row.get("tone_summary") or "Unknown",
+            hook_style=row.get("hook_style") or "Unknown",
             hook_style_patterns=extra.get("hook_style_patterns") or [],
-            pacing=row.get("pacing_style") or "Unknown pacing",
-            cta_style=row.get("cta_behavior") or "Unknown CTA style",
+            pacing=row.get("pacing_style") or "Unknown",
+            cta_style=row.get("cta_behavior") or "Unknown",
             content_pillars=extra.get("content_pillars") or [],
             strategic_strengths=extra.get("strategic_strengths") or [],
             opportunity_gaps=extra.get("opportunity_gaps") or [],
@@ -54,25 +72,32 @@ class CreatorProfilesRepository:
             preferred_words=extra.get("preferred_words") or [],
             confidence_score=row.get("dna_confidence_score") or 0,
             profile_version=row.get("profile_version") or 1,
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
+            generation_source=extra.get("generation_source") or "live",
+            preferred_content_style=row.get("preferred_content_style") or row.get("content_style"),
+            input_fingerprint=row.get("input_fingerprint"),
+            analysis_version=row.get("analysis_version"),
+            dna_json=dna_json,
+            format_dna=dict(dna_json.get("format_dna") or {}),
+            field_provenance=dict(dna_json.get("provenance") or {}),
+            confidence_breakdown=dict(dna_json.get("confidence_breakdown") or {}),
+            analysis_meta=dict(dna_json.get("analysis_meta") or {}),
+            created_at=row.get("created_at") or now_iso,
+            updated_at=row.get("updated_at") or row.get("created_at") or now_iso,
         )
-
-    # In-memory store used only as fallback for unit tests and offline fixtures
-    _version_store: dict[str, list[dict]] = {}
 
     async def save_new_version(
         self,
         user_id: UUID,
         profile: CreatorProfileOut,
+        *,
+        change_reason: str | None = None,
+        source_count: int = 0,
     ) -> CreatorProfileOut:
         self.db.ensure_user_row(user_id=user_id)
         u_key = str(user_id)
 
-        # Determine next version number from Postgres first
-        next_version = 1
         try:
-            res = (
+            ver_res = (
                 self.db.client.table("creator_dna_versions")
                 .select("version")
                 .eq("user_id", u_key)
@@ -80,73 +105,71 @@ class CreatorProfilesRepository:
                 .limit(1)
                 .execute()
             )
-            rows = self.db.ensure_data(res, "")
-            if rows and len(rows) > 0:
-                next_version = int(rows[0].get("version", 0)) + 1
-            elif u_key in self._version_store and self._version_store[u_key]:
-                next_version = len(self._version_store[u_key]) + 1
-        except Exception:
-            if u_key in self._version_store and self._version_store[u_key]:
-                next_version = len(self._version_store[u_key]) + 1
+            ver_rows = self.db.ensure_data(ver_res, "Failed to query creator DNA version history")
+            next_version = int(ver_rows[0].get("version", 0)) + 1 if ver_rows else 1
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to query creator DNA version history: {exc}") from exc
 
         profile.profile_version = next_version
+        now_str = datetime.now(timezone.utc).isoformat()
+        ver_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{u_key}_dna_ver_{next_version}_{now_str}"))
+        pref_style = profile.preferred_content_style or "mixed"
+
+        dna_json = profile.dna_json or {}
+        provenance_json = dna_json.get("provenance", {}) if isinstance(dna_json, dict) else {}
+
+        dna_ver_payload = {
+            "id": ver_id,
+            "user_id": u_key,
+            "version": next_version,
+            "tone": profile.tone,
+            "voice": profile.tone,
+            "content_pillars": profile.content_pillars,
+            "hook_patterns": profile.hook_style_patterns,
+            "pacing": profile.pacing,
+            "cta_patterns": [profile.cta_style] if profile.cta_style else [],
+            "audience": (
+                dna_json.get("identity", {}).get("target_audience")
+                if isinstance(dna_json, dict) and isinstance(dna_json.get("identity"), dict)
+                else None
+            ) or "Unknown",
+            "brand_rules": getattr(profile, "brand_rules", []),
+            "avoid_words": getattr(profile, "avoid_words", []),
+            "preferred_words": getattr(profile, "preferred_words", []),
+            "confidence": min(100, max(0, profile.confidence_score)),
+            "source_count": source_count,
+            "dna_json": dna_json,
+            "input_fingerprint": profile.input_fingerprint,
+            "analysis_version": profile.analysis_version,
+            "provenance_json": provenance_json,
+            "change_reason": change_reason or "DNA analysis update",
+            "created_at": now_str,
+        }
+
+        try:
+            ver_insert = self.db.client.table("creator_dna_versions").insert(dna_ver_payload).execute()
+            self.db.ensure_data(ver_insert, "Failed to insert creator DNA version")
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to insert creator DNA version: {exc}") from exc
 
         payload = {
             "user_id": u_key,
-            "content_style": "mixed",
+            "content_style": pref_style,
+            "preferred_content_style": pref_style,
             "tone_summary": self._pack_tone_summary(profile),
             "hook_style": profile.hook_style,
             "pacing_style": profile.pacing,
             "cta_behavior": profile.cta_style,
-            "dna_confidence_score": profile.confidence_score,
+            "dna_confidence_score": min(100, max(0, profile.confidence_score)),
             "profile_version": next_version,
+            "dna_json": dna_json,
+            "input_fingerprint": profile.input_fingerprint,
+            "analysis_version": profile.analysis_version,
         }
-
-        # Store version record locally for fallback
-        from datetime import datetime, timezone
-        import uuid
-        now_str = datetime.now(timezone.utc).isoformat()
-        ver_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{u_key}_dna_ver_{next_version}"))
-        ver_record = {
-            "id": ver_id,
-            "user_id": u_key,
-            "profile_version": next_version,
-            "content_style": "mixed",
-            "tone_summary": self._pack_tone_summary(profile),
-            "hook_style": profile.hook_style,
-            "pacing_style": profile.pacing,
-            "cta_behavior": profile.cta_style,
-            "dna_confidence_score": profile.confidence_score,
-            "created_at": now_str,
-            "updated_at": now_str,
-        }
-
-        if u_key not in self._version_store:
-            self._version_store[u_key] = []
-        self._version_store[u_key].append(ver_record)
-
-        # Persist to creator_dna_versions table
-        try:
-            dna_ver_payload = {
-                "id": ver_id,
-                "user_id": u_key,
-                "version": next_version,
-                "tone": profile.tone,
-                "voice": profile.tone,
-                "content_pillars": profile.content_pillars,
-                "hook_patterns": profile.hook_style_patterns,
-                "pacing": profile.pacing,
-                "cta_patterns": [profile.cta_style] if profile.cta_style else [],
-                "audience": "General",
-                "brand_rules": getattr(profile, "brand_rules", []),
-                "avoid_words": getattr(profile, "avoid_words", []),
-                "preferred_words": getattr(profile, "preferred_words", []),
-                "confidence": min(100, max(0, profile.confidence_score)),
-                "created_at": now_str,
-            }
-            self.db.client.table("creator_dna_versions").insert(dna_ver_payload).execute()
-        except Exception:
-            pass
 
         try:
             response = (
@@ -158,99 +181,115 @@ class CreatorProfilesRepository:
             saved_schema = self._to_schema(rows[0])
             saved_schema.profile_version = next_version
             return saved_schema
-        except Exception:
-            return self._to_schema(ver_record)
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to upsert creator profile: {exc}") from exc
 
     async def upsert(
         self,
         user_id: UUID,
         profile: CreatorProfileOut,
+        *,
+        change_reason: str | None = None,
+        source_count: int = 0,
     ) -> CreatorProfileOut:
-        return await self.save_new_version(user_id=user_id, profile=profile)
+        return await self.save_new_version(
+            user_id=user_id,
+            profile=profile,
+            change_reason=change_reason,
+            source_count=source_count,
+        )
 
-    async def list_versions(self, user_id: UUID) -> list[dict]:
-        u_key = str(user_id)
-        # Query Postgres first
+    async def list_versions(self, user_id: UUID) -> list[dict[str, Any]]:
         try:
             response = (
                 self.db.client.table("creator_dna_versions")
                 .select("*")
-                .eq("user_id", u_key)
+                .eq("user_id", str(user_id))
                 .order("version", desc=False)
                 .execute()
             )
-            rows = self.db.ensure_data(response, "Failed to fetch DNA versions")
-            if rows:
-                return rows
-        except Exception:
-            pass
-        return self._version_store.get(u_key, [])
+            return self.db.ensure_data(response, "Failed to fetch DNA versions")
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to fetch DNA versions: {exc}") from exc
 
     async def get_version(self, user_id: UUID, version: int) -> CreatorProfileOut | None:
-        u_key = str(user_id)
-        # Query Postgres first
         try:
             response = (
                 self.db.client.table("creator_dna_versions")
                 .select("*")
-                .eq("user_id", u_key)
+                .eq("user_id", str(user_id))
                 .eq("version", version)
                 .limit(1)
                 .execute()
             )
             rows = self.db.ensure_data(response, "Failed to fetch DNA version")
-            if rows:
-                row = rows[0]
-                # Map creator_dna_versions schema to CreatorProfileOut
-                from datetime import datetime, timezone
-                now_iso = datetime.now(timezone.utc).isoformat()
-                profile_payload = {
-                    "id": row.get("id"),
-                    "user_id": row.get("user_id"),
-                    "tone_summary": f"Voice: {row.get('tone', 'Natural')}\nContent Pillars: {', '.join(row.get('content_pillars') or [])}\nHook Patterns: {', '.join(row.get('hook_patterns') or [])}",
-                    "hook_style": (row.get("hook_patterns") or ["Direct"])[0],
-                    "pacing_style": row.get("pacing") or "balanced",
-                    "cta_behavior": (row.get("cta_patterns") or ["soft"])[0],
-                    "dna_confidence_score": row.get("confidence", 85),
-                    "profile_version": row.get("version", version),
-                    "created_at": row.get("created_at", now_iso),
-                    "updated_at": row.get("created_at", now_iso),
+            if not rows:
+                return None
+            row = rows[0]
+            now_iso = datetime.now(timezone.utc).isoformat()
+            dna_json = row.get("dna_json") or {}
+            tone_str = row.get("tone") or "Unknown"
+            pillars = row.get("content_pillars") or []
+            hook_patterns = row.get("hook_patterns") or []
+            cta_patterns = row.get("cta_patterns") or []
+            packed = json.dumps(
+                {
+                    "tone": tone_str,
+                    "hook_style_patterns": hook_patterns,
+                    "content_pillars": pillars,
+                    "strategic_strengths": (
+                        dna_json.get("strengths", []) if isinstance(dna_json, dict) else []
+                    ),
+                    "opportunity_gaps": (
+                        dna_json.get("opportunities", []) if isinstance(dna_json, dict) else []
+                    ),
+                    "creator_rules_summary": [],
+                    "brand_rules": row.get("brand_rules") or [],
+                    "avoid_words": row.get("avoid_words") or [],
+                    "preferred_words": row.get("preferred_words") or [],
                 }
-                return self._to_schema(profile_payload)
-        except Exception:
-            pass
-
-        versions = self._version_store.get(u_key, [])
-        for v in versions:
-            if v.get("profile_version") == version:
-                return self._to_schema(v)
-        return None
+            )
+            profile_payload = {
+                "id": row.get("id"),
+                "user_id": row.get("user_id"),
+                "tone_summary": packed,
+                "hook_style": hook_patterns[0] if hook_patterns else "Unknown",
+                "pacing_style": row.get("pacing") or "Unknown",
+                "cta_behavior": cta_patterns[0] if cta_patterns else "Unknown",
+                "dna_confidence_score": row.get("confidence", 0),
+                "profile_version": row.get("version", version),
+                "dna_json": dna_json,
+                "input_fingerprint": row.get("input_fingerprint"),
+                "analysis_version": row.get("analysis_version"),
+                "created_at": row.get("created_at") or now_iso,
+                "updated_at": row.get("created_at") or now_iso,
+            }
+            return self._to_schema(profile_payload)
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to fetch DNA version: {exc}") from exc
 
     async def get_by_user(self, user_id: UUID) -> CreatorProfileOut | None:
-        u_key = str(user_id)
-        # Query Postgres first as canonical state
         try:
             response = (
                 self.db.client.table("creator_profiles")
                 .select("*")
-                .eq("user_id", u_key)
+                .eq("user_id", str(user_id))
                 .order("updated_at", desc=True)
                 .limit(1)
                 .execute()
             )
             rows = self.db.ensure_data(response, "Failed to fetch creator profile")
-            if rows:
-                return self._to_schema(rows[0])
-        except Exception:
-            pass
-
-        # Fallback to local memory cache for offline tests
-        if u_key in self._version_store and self._version_store[u_key]:
-            latest_v = self._version_store[u_key][-1]
-            return self._to_schema(latest_v)
-
-        return None
+            return self._to_schema(rows[0]) if rows else None
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(f"Failed to fetch creator profile: {exc}") from exc
 
     async def get_latest(self, user_id: UUID) -> CreatorProfileOut | None:
         return await self.get_by_user(user_id=user_id)
-

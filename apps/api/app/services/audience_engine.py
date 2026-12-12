@@ -236,18 +236,38 @@ class AudienceEngine:
             "content_pillars": dna.content_pillars if dna else [],
         }
 
+        existing = await self.audience_personas_repo.get_default(user_id)
+        overrides = dict(existing.creator_overrides or {}) if existing else {}
+
         persona = AudiencePersonaOut(
             user_id=user_id,
-            name="Primary Audience",
-            sophistication_level=sophistication,
-            emotional_drivers=emotional_drivers,
-            pain_points=pain_points,
-            aspiration_themes=aspirations,
+            name=existing.name if existing and "name" in overrides else "Primary Audience Hypothesis",
+            sophistication_level=(
+                existing.sophistication_level if existing and "sophistication_level" in overrides else sophistication
+            ),
+            emotional_drivers=(
+                existing.emotional_drivers if existing and "emotional_drivers" in overrides else emotional_drivers
+            ),
+            pain_points=(
+                existing.pain_points if existing and "pain_points" in overrides else pain_points
+            ),
+            aspiration_themes=(
+                existing.aspiration_themes if existing and "aspiration_themes" in overrides else aspirations
+            ),
             cta_psychology=cta_psychology,
-            resonance_themes=resonance_themes,
-            messaging_recommendations=messaging_recs,
-            platforms=platforms,
+            resonance_themes=(
+                existing.resonance_themes if existing and "resonance_themes" in overrides else resonance_themes
+            ),
+            messaging_recommendations=(
+                existing.messaging_recommendations
+                if existing and "messaging_recommendations" in overrides
+                else messaging_recs
+            ),
+            platforms=existing.platforms if existing and "platforms" in overrides else platforms,
             confidence_score=confidence,
+            is_hypothesis=not bool(overrides),
+            inference_method="creator_confirmed" if overrides else "deterministic_content_signal",
+            creator_overrides=overrides,
         )
 
         saved = await self.audience_personas_repo.upsert_default(

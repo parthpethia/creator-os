@@ -43,6 +43,8 @@ class IdeaOut(EntityBase):
     creator_fit_score: int = 85
     evidence_strength: float = 1.0
     outcome_status: str = "GENERATED"
+    is_experimental: bool = False
+    target_audience: str | None = None
 
 
 class IdeaSaveRequest(BaseModel):

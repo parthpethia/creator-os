@@ -23,7 +23,7 @@ export {
   getIdeaAttribution,
 } from "./ideas";
 export { getVoiceProfile } from "./voice";
-export { analyzeAudience, getLatestAudience } from "./audience";
+export { analyzeAudience, getLatestAudience, updateAudiencePersona } from "./audience";
 export * from "./workspace";
 export * from "./ingestion";
 export * from "./performance";

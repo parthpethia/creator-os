@@ -25,24 +25,29 @@ export function getRequiredSupabaseEnv() {
   return { url, anonKey };
 }
 
+const PRODUCTION_API_BASE_URL = "https://creatoros-web-production.up.railway.app";
+const LOCAL_API_BASE_URL = "http://localhost:8000";
+const BROKEN_OR_NON_API_HOSTS = new Set([
+  "creatoros.pethiya.com",
+  "api.creatoros.pethiya.com",
+]);
+
+function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 export function normalizeApiBaseUrl(rawUrl?: string | null): string {
   let url = (rawUrl ?? "").trim();
+  const browserHostname = isBrowser ? window.location.hostname : "";
+  const isLocalBrowser = isBrowser && isLocalHostname(browserHostname);
+  const isRemoteBrowser = isBrowser && !isLocalBrowser;
+  const shouldRejectLocalhost = isRemoteBrowser || (isProduction && !isBrowser);
 
   if (!url) {
-    if (typeof window !== "undefined") {
-      const hostname = window.location.hostname;
-      if (
-        hostname.endsWith("pethiya.com") ||
-        hostname.includes("railway.app") ||
-        hostname.includes("vercel.app")
-      ) {
-        return "https://creatoros-web-production.up.railway.app";
-      }
+    if (isRemoteBrowser || isProduction) {
+      return PRODUCTION_API_BASE_URL;
     }
-    if (isProduction) {
-      return "https://creatoros-web-production.up.railway.app";
-    }
-    return "http://localhost:8000";
+    return LOCAL_API_BASE_URL;
   }
 
   // If protocol scheme is missing (e.g. "creatoros-web-production.up.railway.app"),
@@ -60,6 +65,21 @@ export function normalizeApiBaseUrl(rawUrl?: string | null): string {
 
   // If the user configured base URL with /api/v1, strip it to prevent duplicate path segments
   url = url.replace(/\/api\/v1\/?$/i, "");
+
+  // Guard against stale loopback or non-resolving custom-domain env vars in deployed environments.
+  try {
+    const parsedHost = new URL(url).hostname.toLowerCase();
+    if (
+      BROKEN_OR_NON_API_HOSTS.has(parsedHost) ||
+      (shouldRejectLocalhost && isLocalHostname(parsedHost))
+    ) {
+      return PRODUCTION_API_BASE_URL;
+    }
+  } catch {
+    if (shouldRejectLocalhost) {
+      return PRODUCTION_API_BASE_URL;
+    }
+  }
 
   return url;
 }

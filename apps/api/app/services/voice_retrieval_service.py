@@ -1,21 +1,8 @@
-"""Voice retrieval pipeline orchestrator (Sprint 4).
+"""Voice retrieval pipeline orchestrator.
 
-Retrieves creator voice chunks, ranks them by app-side cosine similarity,
-deduplicates, detects style patterns, computes influence weights, and
-assembles a VoiceContext for script generation.
-
-Implements upgrades:
-  1. App-side retrieval (no RPC)
-  2. Deduplication (MD5 + Jaccard)
-  3. Style pattern detection (7-pattern taxonomy)
-  4. Similarity-weighted influence
-  7. Quality floor enforcement
-  8. Primary/secondary pattern conflict resolution
-  9. Vocabulary cap
-  12. Retrieval strength labeling
-  13. Disabled reason tracking
-  14. Vocabulary normalization (suffix-group dedup)
-  15. Comparison metadata assembly
+Retrieves creator voice chunks via real semantic cosine similarity when an
+embedding provider + compatible embeddings exist, or falls back transparently
+to lexical/format-aware retrieval without fabricating fake similarity scores.
 """
 
 from __future__ import annotations
@@ -24,7 +11,6 @@ import hashlib
 import json
 import math
 import re
-from datetime import datetime, timezone
 from uuid import UUID
 
 from app.core.config import Settings
@@ -36,6 +22,12 @@ from app.schemas.voice import (
     VoiceContext,
 )
 from app.services.embedding_service import EmbeddingService
+
+
+def _normalize_format_label(fmt: str | None) -> str:
+    if not fmt:
+        return "unknown"
+    return fmt.strip().lower().replace("-", "_")
 
 
 class VoiceRetrievalService:
@@ -53,36 +45,19 @@ class VoiceRetrievalService:
         self.embedding_service = embedding_service
         self.settings = settings
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     async def retrieve_voice_context(
         self,
         user_id: UUID,
         topic_text: str,
+        *,
+        target_format: str | None = None,
     ) -> VoiceContext:
-        """Full retrieval pipeline.
-
-        1. Fetch brand_voice + all chunks for user
-        2. Generate query embedding from topic_text
-        3. Compute cosine similarity per chunk (app-side)
-        4. Filter by threshold
-        5. Deduplicate
-        6. Per-category top-k selection
-        7. Compute avg_similarity → apply quality floor
-        8. Compute influence weights (dampened if quality=weak)
-        9. Detect style patterns → resolve primary/secondary
-        10. Normalize + cap vocabulary
-        11. Assemble VoiceContext with full observability metadata
-        """
-        retrieval_ts = datetime.now(tz=timezone.utc).isoformat()
-
-        # --- 1. Fetch brand voice + chunks ---
         voice = await self.brand_voice_repo.get_default(user_id)
         if not voice:
             return VoiceContext(
                 retrieval_strength="disabled",
+                retrieval_mode="disabled",
+                semantic_available=False,
                 voice_disabled_reason="no_voice_data",
                 voice_context_enabled=True,
             )
@@ -91,102 +66,131 @@ class VoiceRetrievalService:
             user_id=user_id,
             voice_id=voice.id,
         )
-
         if not raw_chunks:
             return VoiceContext(
                 brand_voice_id=voice.id,
-                voice_confidence_used=self._compute_voice_confidence(
-                    voice.sample_count, 0,
-                ),
+                voice_confidence_used=self._compute_voice_confidence(voice.sample_count, 0),
                 prior_script_count=voice.sample_count,
                 retrieval_strength="disabled",
+                retrieval_mode="disabled",
+                semantic_available=False,
                 voice_disabled_reason="no_voice_data",
                 voice_context_enabled=True,
             )
 
-        # --- 2. Generate query embedding ---
-        query_embedding = self.embedding_service.generate_embedding(topic_text)
+        # Check whether real semantic embeddings are available for query & stored chunks
+        query_vector, query_status, query_model, _ = self.embedding_service.get_semantic_embedding(topic_text)
+        semantic_chunks_present = any(
+            c.get("embedding_status") == "ready"
+            and c.get("embedding")
+            and (not c.get("embedding_model") or c.get("embedding_model") == query_model)
+            for c in raw_chunks
+        )
+        use_semantic = (query_vector is not None and query_status == "ready" and semantic_chunks_present)
 
-        # --- 3. Compute cosine similarity per chunk ---
+        norm_target_format = _normalize_format_label(target_format)
         scored_chunks: list[dict] = []
-        for chunk in raw_chunks:
-            embedding = chunk.get("embedding")
-            if not embedding:
-                continue
-            # Handle embedding stored as string (pgvector text repr).
-            if isinstance(embedding, str):
-                try:
-                    embedding = json.loads(embedding)
-                except (json.JSONDecodeError, TypeError):
+
+        if use_semantic and query_vector is not None:
+            for chunk in raw_chunks:
+                if chunk.get("embedding_status") != "ready":
                     continue
+                if chunk.get("embedding_model") and query_model and chunk.get("embedding_model") != query_model:
+                    continue
+                emb = chunk.get("embedding")
+                if not emb:
+                    continue
+                if isinstance(emb, str):
+                    try:
+                        emb = json.loads(emb)
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+                sim = self._cosine_similarity(query_vector, emb)
+                # Gentle boost for same-format examples without falsifying similarity
+                chunk_fmt = _normalize_format_label(chunk.get("content_format"))
+                format_bonus = 0.05 if (norm_target_format != "unknown" and chunk_fmt == norm_target_format) else 0.0
+                chunk["_score"] = sim + format_bonus
+                chunk["_similarity"] = sim
+                scored_chunks.append(chunk)
 
-            similarity = self._cosine_similarity(query_embedding, embedding)
-            chunk["_similarity"] = similarity
-            scored_chunks.append(chunk)
+        if not scored_chunks:
+            # Explicit lexical fallback (never computes fake vector cosine scores)
+            use_semantic = False
+            query_terms = set(re.findall(r"[a-zA-Z]{3,}", (topic_text or "").lower()))
+            for chunk in raw_chunks:
+                text = (chunk.get("text_chunk") or "").lower()
+                chunk_terms = set(re.findall(r"[a-zA-Z]{3,}", text))
+                overlap = len(query_terms & chunk_terms) / max(1, len(query_terms)) if query_terms else 0.0
+                chunk_fmt = _normalize_format_label(chunk.get("content_format"))
+                format_bonus = 0.35 if (norm_target_format != "unknown" and chunk_fmt == norm_target_format) else 0.0
+                type_bonus = 0.15 if chunk.get("chunk_type") in ("hook", "storytelling", "explanation", "example", "cta") else 0.0
+                chunk["_score"] = round(overlap + format_bonus + type_bonus, 4)
+                chunk["_similarity"] = 0.0  # Honest 0.0 — no fake vector similarity
+                scored_chunks.append(chunk)
 
-        # --- 4. Filter by threshold ---
-        threshold = self.settings.voice_similarity_threshold
-        filtered = [c for c in scored_chunks if c["_similarity"] >= threshold]
+        deduped = self._deduplicate_chunks(scored_chunks)
 
-        # If nothing passes threshold, use all scored for quality floor check.
-        if not filtered:
-            filtered = scored_chunks
-
-        # --- 5. Deduplicate ---
-        deduped = self._deduplicate_chunks(filtered)
-
-        # --- 6. Per-category top-k ---
-        categories = self.settings.voice_retrieval_categories
+        # Map semantic chunk types cleanly into retrieval buckets
+        category_aliases = {
+            "hook": {"hook"},
+            "body": {"body", "explanation", "storytelling", "example", "conversational"},
+            "cta": {"cta"},
+            "vocabulary": {"vocabulary"},
+        }
         per_cat_k = self.settings.voice_retrieval_per_category
         chunks_by_category: dict[str, list[dict]] = {}
 
-        for cat in categories:
-            cat_chunks = [c for c in deduped if c.get("chunk_type") == cat]
-            cat_chunks.sort(key=lambda c: c["_similarity"], reverse=True)
+        for cat, accepted_types in category_aliases.items():
+            cat_chunks = [c for c in deduped if c.get("chunk_type") in accepted_types]
+            cat_chunks.sort(key=lambda c: c["_score"], reverse=True)
             chunks_by_category[cat] = cat_chunks[:per_cat_k]
 
-        # Flatten for aggregate stats.
         all_selected = [c for cs in chunks_by_category.values() for c in cs]
-
         if not all_selected:
             return VoiceContext(
                 brand_voice_id=voice.id,
-                voice_confidence_used=self._compute_voice_confidence(
-                    voice.sample_count, 0,
-                ),
+                voice_confidence_used=self._compute_voice_confidence(voice.sample_count, 0),
                 prior_script_count=voice.sample_count,
                 retrieval_strength="disabled",
+                retrieval_mode="disabled",
+                semantic_available=use_semantic,
                 voice_disabled_reason="no_voice_data",
                 voice_context_enabled=True,
             )
 
-        # --- 7. Compute avg_similarity → quality floor ---
-        avg_sim = sum(c["_similarity"] for c in all_selected) / len(all_selected)
-        strength, dampening, disabled_reason = self._apply_quality_floor(avg_sim)
+        if use_semantic:
+            avg_sim = sum(c["_similarity"] for c in all_selected) / len(all_selected)
+            strength, dampening, disabled_reason = self._apply_quality_floor(avg_sim)
+            retrieval_mode = "semantic"
+        else:
+            avg_sim = 0.0
+            strength = "lexical_fallback"
+            dampening = 0.8
+            disabled_reason = ""
+            retrieval_mode = "lexical_fallback"
 
         if strength == "disabled":
             return VoiceContext(
                 brand_voice_id=voice.id,
-                voice_confidence_used=self._compute_voice_confidence(
-                    voice.sample_count, 0,
-                ),
+                voice_confidence_used=self._compute_voice_confidence(voice.sample_count, 0),
                 prior_script_count=voice.sample_count,
                 retrieved_chunk_count=len(all_selected),
                 avg_similarity=round(avg_sim, 4),
                 retrieval_strength="disabled",
+                retrieval_mode="disabled",
+                semantic_available=use_semantic,
                 voice_disabled_reason=disabled_reason,
                 voice_context_enabled=True,
             )
 
-        # --- 8. Build RetrievedChunks with influence weights ---
         result_by_category: dict[str, list[RetrievedChunk]] = {}
+        curated_examples: list[dict] = []
 
         for cat, cat_chunks in chunks_by_category.items():
             retrieved: list[RetrievedChunk] = []
             for rank, chunk in enumerate(cat_chunks):
-                raw_weight = self._compute_influence_weight(
-                    chunk["_similarity"], rank,
-                )
+                base_score = chunk["_similarity"] if use_semantic else max(0.3, chunk["_score"])
+                raw_weight = self._compute_influence_weight(base_score, rank)
                 weight = round(raw_weight * dampening, 4)
                 patterns = self._detect_style_patterns(chunk["text_chunk"])
 
@@ -205,25 +209,31 @@ class VoiceRetrievalService:
                     detected_patterns=[p.value for p in patterns],
                     metadata=meta,
                 ))
+                if cat != "vocabulary" and len(curated_examples) < 3:
+                    curated_examples.append({
+                        "chunk_type": chunk.get("chunk_type", cat),
+                        "text": chunk["text_chunk"][:450],
+                        "content_format": chunk.get("content_format") or meta.get("content_format") or "unknown",
+                        "content_id": str(chunk.get("content_id") or meta.get("content_id") or ""),
+                    })
             if retrieved:
                 result_by_category[cat] = retrieved
 
-        # --- 9. Resolve primary/secondary patterns ---
         primary, secondary = self._resolve_dominant_patterns(result_by_category)
         top_patterns = [p for p in [primary, secondary] if p]
 
-        # --- 10. Build vocabulary hints (normalized + capped) ---
         vocab_words: list[str] = []
         for chunk in result_by_category.get("vocabulary", []):
             words = chunk.metadata.get("vocabulary_words", [])
             if isinstance(words, list):
                 vocab_words.extend(words)
+        if not vocab_words and voice.vocabulary:
+            vocab_words.extend(voice.vocabulary)
         vocabulary_hints = self._normalize_vocabulary(
             vocab_words,
             max_hints=self.settings.voice_max_vocabulary_hints,
         )
 
-        # --- Build style hints from relevant categories ---
         hook_hints = [
             c.detected_patterns[0]
             for c in result_by_category.get("hook", [])
@@ -235,31 +245,26 @@ class VoiceRetrievalService:
             if c.detected_patterns
         ]
 
-        # Pacing hints from body chunks.
         pacing_hints: list[str] = []
         for chunk in result_by_category.get("body", []):
             words = chunk.text.split()
-            avg_len = len(words)
-            if avg_len < 30:
+            if len(words) < 30:
                 pacing_hints.append("short-punchy")
-            elif avg_len > 80:
+            elif len(words) > 80:
                 pacing_hints.append("long-detailed")
             else:
                 pacing_hints.append("medium-balanced")
 
-        # --- Dominant tone from brand voice ---
         dominant_tone = "Neutral"
         if voice.tone_map:
             dominant_tone = max(voice.tone_map, key=voice.tone_map.get)  # type: ignore[arg-type]
 
-        # --- Total chunk count ---
         total_chunks = sum(len(cs) for cs in result_by_category.values())
 
-        # --- 11. Assemble VoiceContext ---
         return VoiceContext(
             chunks_by_category=result_by_category,
             brand_voice_id=voice.id,
-            voice_match_score=round(avg_sim * 100, 1),
+            voice_match_score=round(avg_sim * 100, 1) if use_semantic else 0.0,
             retrieved_chunk_count=total_chunks,
             dominant_tone=dominant_tone,
             primary_pattern=primary,
@@ -276,17 +281,15 @@ class VoiceRetrievalService:
             prior_script_count=voice.sample_count,
             voice_context_enabled=True,
             retrieval_strength=strength,
+            retrieval_mode=retrieval_mode,
+            semantic_available=use_semantic,
             avg_similarity=round(avg_sim, 4),
             voice_disabled_reason="",
+            retrieved_examples=curated_examples,
         )
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _cosine_similarity(a: list[float], b: list[float]) -> float:
-        """Compute cosine similarity between two vectors."""
         if len(a) != len(b):
             return 0.0
         dot = sum(x * y for x, y in zip(a, b))
@@ -298,60 +301,36 @@ class VoiceRetrievalService:
 
     @staticmethod
     def _deduplicate_chunks(chunks: list[dict]) -> list[dict]:
-        """Remove near-duplicate chunks using text hash + Jaccard overlap.
-
-        Two dedup strategies:
-          1. Exact text hash match (fast)
-          2. Jaccard word overlap > 0.85 (catches rephrased duplicates)
-        """
         seen_hashes: set[str] = set()
         unique: list[dict] = []
-
         for chunk in chunks:
             text = chunk.get("text_chunk", "").strip().lower()
             text_hash = hashlib.md5(text.encode()).hexdigest()
-
             if text_hash in seen_hashes:
                 continue
-
-            # Jaccard overlap check against existing unique chunks.
             words_new = set(text.split())
             is_dup = False
             for existing in unique:
-                words_existing = set(
-                    existing.get("text_chunk", "").strip().lower().split()
-                )
+                words_existing = set(existing.get("text_chunk", "").strip().lower().split())
                 intersection = words_new & words_existing
                 union = words_new | words_existing
                 if union and len(intersection) / len(union) > 0.85:
                     is_dup = True
                     break
-
             if not is_dup:
                 seen_hashes.add(text_hash)
                 unique.append(chunk)
-
         return unique
 
     @staticmethod
-    def _compute_influence_weight(
-        similarity: float,
-        category_rank: int,
-    ) -> float:
-        """Higher similarity + higher rank → more influence.
-
-        Weight formula: similarity² × rank_decay.
-        Squaring similarity amplifies the gap between 0.85 and 0.70 matches.
-        """
+    def _compute_influence_weight(similarity: float, category_rank: int) -> float:
         rank_decay = 1.0 / (1 + category_rank * 0.3)
         return round(similarity * similarity * rank_decay, 4)
 
     @staticmethod
     def _detect_style_patterns(text: str) -> list[StylePattern]:
-        """Classify chunk text into explicit taxonomy patterns."""
         patterns: list[StylePattern] = []
         lower = text.lower()
-
         if "?" in text[:80]:
             patterns.append(StylePattern.QUESTION)
         if re.search(r"\b(stop|never|nobody|myth|wrong|overrated)\b", lower):
@@ -366,53 +345,29 @@ class VoiceRetrievalService:
             patterns.append(StylePattern.SAVE_CTA)
         if re.search(r"\b(follow for|subscribe|join)\b", lower):
             patterns.append(StylePattern.AUTHORITY_CTA)
-
         return patterns
 
     @staticmethod
-    def _resolve_dominant_patterns(
-        chunks_by_category: dict[str, list[RetrievedChunk]],
-    ) -> tuple[str, str]:
-        """Resolve primary + secondary style pattern using weighted voting.
-
-        Each chunk's detected patterns vote, weighted by chunk.weight.
-        Returns (primary_pattern, secondary_pattern).
-        """
+    def _resolve_dominant_patterns(chunks_by_category: dict[str, list[RetrievedChunk]]) -> tuple[str, str]:
         votes: dict[str, float] = {}
         for chunks in chunks_by_category.values():
             for chunk in chunks:
                 for pattern in chunk.detected_patterns:
                     votes[pattern] = votes.get(pattern, 0) + chunk.weight
-
         if not votes:
             return "", ""
-
         ranked = sorted(votes.items(), key=lambda x: x[1], reverse=True)
-        primary = ranked[0][0]
-        secondary = ranked[1][0] if len(ranked) > 1 else ""
-        return primary, secondary
+        return ranked[0][0], (ranked[1][0] if len(ranked) > 1 else "")
 
     @staticmethod
-    def _normalize_vocabulary(
-        words: list[str],
-        max_hints: int = 5,
-    ) -> list[str]:
-        """Deduplicate near-variant vocabulary before capping.
-
-        Groups words by stem-prefix (first 5 chars) and keeps the
-        shortest form per group. Prevents 'strategy'/'strategies'/'strategic'
-        from consuming 3 of 5 slots.
-        """
+    def _normalize_vocabulary(words: list[str], max_hints: int = 5) -> list[str]:
         if not words:
             return []
-
-        groups: dict[str, str] = {}  # prefix → shortest word
+        groups: dict[str, str] = {}
         for word in words:
             prefix = word[:5].lower()
             if prefix not in groups or len(word) < len(groups[prefix]):
                 groups[prefix] = word
-
-        # Preserve original ordering (by weight/frequency).
         seen_prefixes: set[str] = set()
         normalized: list[str] = []
         for word in words:
@@ -422,33 +377,17 @@ class VoiceRetrievalService:
                 normalized.append(groups[prefix])
             if len(normalized) >= max_hints:
                 break
-
         return normalized
 
-    def _apply_quality_floor(
-        self,
-        avg_similarity: float,
-    ) -> tuple[str, float, str]:
-        """Evaluate retrieval strength and compute dampening factor.
-
-        Returns (strength_label, dampening_multiplier, disabled_reason):
-          - "strong":   avg >= threshold      → 1.0, ""
-          - "weak":     avg >= quality_floor   → 0.4, ""
-          - "disabled": avg < quality_floor    → 0.0, "low_similarity"
-        """
+    def _apply_quality_floor(self, avg_similarity: float) -> tuple[str, float, str]:
         if avg_similarity >= self.settings.voice_similarity_threshold:
             return "strong", 1.0, ""
-        elif avg_similarity >= self.settings.voice_quality_floor:
+        if avg_similarity >= self.settings.voice_quality_floor:
             return "weak", 0.4, ""
-        else:
-            return "disabled", 0.0, "low_similarity"
+        return "disabled", 0.0, "low_similarity"
 
     @staticmethod
     def _compute_voice_confidence(sample_count: int, total_tokens: int) -> int:
-        """Derive a voice confidence score from sample depth.
-
-        Scales from ~30 (1 sample) to ~95 (many samples with rich content).
-        """
-        base = min(90, 30 + sample_count * 6)
+        base = min(85, 25 + sample_count * 6)
         token_bonus = min(10, total_tokens // 500)
-        return min(98, base + token_bonus)
+        return min(95, base + token_bonus)

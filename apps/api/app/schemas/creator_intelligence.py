@@ -87,6 +87,8 @@ class CreatorLearningRunOut(EntityBase):
 
 
 class DNAIntelligenceOverview(BaseModel):
+    has_profile: bool = False
+    preferred_content_style: str | None = None
     declared_identity: dict[str, Any]
     observed_behavior: dict[str, Any]
     working_patterns: list[CreatorPatternOut]
@@ -98,3 +100,15 @@ class DNAIntelligenceOverview(BaseModel):
     profile_version: int
     total_evidence_count: int
     recent_runs: list[CreatorLearningRunOut] = Field(default_factory=list)
+    format_dna: dict[str, Any] = Field(default_factory=dict)
+    confidence_breakdown: dict[str, Any] = Field(default_factory=dict)
+    analysis_meta: dict[str, Any] = Field(default_factory=dict)
+    dna_json: dict[str, Any] = Field(default_factory=dict)
+    audience_hypothesis: dict[str, Any] | None = None
+    has_profile: bool = False
+    preferred_content_style: str | None = None
+    dna_json: dict[str, Any] = Field(default_factory=dict)
+    format_dna: dict[str, Any] = Field(default_factory=dict)
+    confidence_breakdown: dict[str, Any] = Field(default_factory=dict)
+    analysis_meta: dict[str, Any] = Field(default_factory=dict)
+    audience_hypothesis: dict[str, Any] | None = None

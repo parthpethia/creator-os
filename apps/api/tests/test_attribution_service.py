@@ -35,16 +35,25 @@ async def test_attribution_chain_and_outcome():
     await ideas_repo.replace_for_user(user_id, [idea])
 
     # 2. Setup script linked to idea
-    script_record = {
-        "id": str(script_id),
-        "user_id": str(user_id),
-        "idea_id": str(idea_id),
-        "title": idea.topic_title,
-        "hook": idea.hook_angle,
-        "format": "short-form",
-        "publication_status": "DRAFT",
-    }
-    generated_scripts_repo._in_memory_store.setdefault(str(user_id), []).append(script_record)
+    from app.schemas.scripts import GeneratedScriptOut
+    script_model = GeneratedScriptOut(
+        id=script_id,
+        user_id=user_id,
+        idea_id=idea_id,
+        selected_format="short-form",
+        title=idea.topic_title,
+        hook=idea.hook_angle,
+        body="Test script body",
+        cta="Subscribe",
+        structure_json={"hook": [idea.hook_angle]},
+        creator_notes=["Keep concise"],
+        voice_match_score=85,
+        tone_match_score=85,
+        hook_match_score=85,
+        strategic_alignment_score=85,
+        export_payload={"format": "short-form"},
+    )
+    await generated_scripts_repo.create(user_id=user_id, script=script_model)
 
     # 3. Creator confirms published video came from this script
     link_res = await attribution_service.link_script_to_social_content(
@@ -86,5 +95,5 @@ async def test_attribution_chain_and_outcome():
     # 6. Retrieve full lineage chain
     chain = await attribution_service.get_attribution_chain(user_id=user_id, idea_id=idea_id)
     assert chain["idea"] is not None
-    assert chain["script"]["id"] == str(script_id)
+    assert str(chain["script"].id) == str(script_id)
     assert chain["outcome_status"] == "SUCCESS"

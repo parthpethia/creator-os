@@ -1,7 +1,9 @@
-"""Embedding service with OpenAI API integration and explicit unit vector hash fallback.
+"""Embedding service with OpenAI API integration and explicit unavailability semantics.
 
-Generates 1536-dimensional vectors for pgvector storage and cosine similarity search.
-Surfaces generation_source ('live' | 'mock') and token counts.
+Generates 1536-dimensional semantic vectors when an OpenAI embedding provider
+is configured. For voice ingestion and retrieval, unavailable providers return
+``(None, "unavailable", None, tokens)`` so hash vectors are never treated as
+semantic embeddings or fake similarity scores.
 """
 
 from __future__ import annotations
@@ -9,21 +11,17 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-from typing import Any
 
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 _DIMENSIONS = 1536
+_DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 
 
 def _hash_to_floats(text: str) -> list[float]:
-    """Convert text into a deterministic 1536-dim unit vector.
-
-    Uses iterative SHA-256 hashing to fill all dimensions, then
-    normalizes to unit length for valid cosine similarity.
-    """
+    """Deterministic unit vector helper retained only for legacy non-semantic callers."""
     floats: list[float] = []
     iteration = 0
 
@@ -44,55 +42,74 @@ def _hash_to_floats(text: str) -> list[float]:
 
 
 class EmbeddingService:
-    """Embedding generator integrating OpenAI embeddings with deterministic fallback."""
+    """Embedding generator integrating OpenAI embeddings with honest availability checks."""
 
     dimensions: int = _DIMENSIONS
+    model_name: str = _DEFAULT_EMBEDDING_MODEL
 
     def __init__(self) -> None:
         self.settings = get_settings()
 
+    def is_semantic_available(self) -> bool:
+        """Return True only when a real embedding provider is configured."""
+        return bool(self.settings.openai_api_key) and self.settings.ai_provider.lower() != "mock"
+
+    def get_semantic_embedding(
+        self,
+        text: str,
+    ) -> tuple[list[float] | None, str, str | None, int]:
+        """Generate a real semantic embedding or report unavailability.
+
+        Returns ``(vector_or_none, status, model_name_or_none, token_count)`` where
+        ``status`` is one of ``"ready" | "unavailable" | "failed"``.
+        """
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return (None, "unavailable", None, 0)
+
+        token_estimate = max(1, len(clean_text.split()))
+        if not self.is_semantic_available():
+            return (None, "unavailable", None, token_estimate)
+
+        try:
+            import httpx
+
+            url = "https://api.openai.com/v1/embeddings"
+            payload = {
+                "model": self.model_name,
+                "input": clean_text[:8000],
+            }
+            headers = {
+                "Authorization": f"Bearer {self.settings.openai_api_key}",
+                "Content-Type": "application/json",
+            }
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.post(url, json=payload, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+                embedding = data["data"][0]["embedding"]
+                tokens = int(data.get("usage", {}).get("total_tokens", token_estimate))
+                return (embedding, "ready", self.model_name, tokens)
+        except Exception as exc:
+            logger.warning("Live embedding call failed (%s); marking embedding failed.", exc)
+            return (None, "failed", None, token_estimate)
+
     def get_embedding_with_meta(self, text: str) -> tuple[list[float], str, int]:
-        """Generate an embedding vector and return (vector, generation_source, token_count)."""
-        clean_text = text.strip()
+        """Legacy helper returning a vector and ('live'|'mock', tokens)."""
+        clean_text = (text or "").strip()
         if not clean_text:
             return ([0.0] * _DIMENSIONS, "mock", 0)
 
-        api_key = self.settings.openai_api_key
-        provider_setting = self.settings.ai_provider.lower()
-
-        if api_key and provider_setting != "mock":
-            try:
-                import httpx
-
-                url = "https://api.openai.com/v1/embeddings"
-                payload = {
-                    "model": "text-embedding-3-small",
-                    "input": clean_text[:8000],
-                }
-                headers = {
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                }
-                with httpx.Client(timeout=15.0) as client:
-                    resp = client.post(url, json=payload, headers=headers)
-                    resp.raise_for_status()
-                    data = resp.json()
-                    embedding = data["data"][0]["embedding"]
-                    tokens = data.get("usage", {}).get("total_tokens", len(clean_text.split()))
-                    logger.info("Generated live embedding (tokens=%d, model=text-embedding-3-small)", tokens)
-                    return (embedding, "live", tokens)
-            except Exception as exc:
-                logger.warning("Live embedding call failed, falling back to MOCK_MODE hash vector: %s", exc)
-
-        logger.debug("Generating mock embedding vector via hash for text len %d", len(clean_text))
-        token_estimate = max(1, len(clean_text.split()))
-        return (_hash_to_floats(clean_text), "mock", token_estimate)
+        vector, status, _, tokens = self.get_semantic_embedding(clean_text)
+        if vector is not None and status == "ready":
+            return (vector, "live", tokens)
+        return (_hash_to_floats(clean_text), "mock", tokens)
 
     def generate_embedding(self, text: str) -> list[float]:
-        """Generate a single 1536-dim embedding vector from text."""
+        """Legacy helper returning a 1536-dim vector."""
         vector, _, _ = self.get_embedding_with_meta(text)
         return vector
 
     def generate_batch(self, texts: list[str]) -> list[list[float]]:
-        """Generate embeddings for multiple texts."""
+        """Legacy batch helper."""
         return [self.generate_embedding(t) for t in texts]

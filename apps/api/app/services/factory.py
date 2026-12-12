@@ -14,11 +14,16 @@ from app.services.ai_service import AIService
 from app.services.audience_engine import AudienceEngine
 from app.services.dna_service import DnaService
 from app.services.embedding_service import EmbeddingService
+from app.services.idea_intelligence_service import IdeaIntelligenceService
 from app.services.ideas_service import IdeasService
 from app.services.scripts_service import ScriptsService
 from app.services.voice_ingest_service import VoiceIngestService
 from app.services.voice_retrieval_service import VoiceRetrievalService
 from app.services.performance_engine import PerformanceEngine
+from app.repos.content_sources_repo import ContentSourcesRepository
+from app.repos.workspace_repo import WorkspaceRepository
+from app.services.content_understanding_service import ContentUnderstandingService
+from app.services.content_ingestion_service import ContentIngestionService
 
 scripts_repo = ScriptsRepository()
 creator_profiles_repo = CreatorProfilesRepository()
@@ -58,6 +63,30 @@ performance_engine = PerformanceEngine(
     generated_scripts_repo=generated_scripts_repo,
 )
 
+from app.repos.content_sources_repo import ContentSourcesRepository
+from app.repos.workspace_repo import WorkspaceRepository
+from app.services.content_ingestion_service import ContentIngestionService
+from app.services.content_understanding_service import ContentUnderstandingService
+
+content_sources_repo = ContentSourcesRepository()
+workspace_repo = WorkspaceRepository()
+content_understanding_service = ContentUnderstandingService()
+
+voice_ingest_service = VoiceIngestService(
+    brand_voice_repo=brand_voice_repo,
+    voice_embeddings_repo=voice_embeddings_repo,
+    usage_logs_repo=usage_logs_repo,
+    embedding_service=embedding_service,
+)
+
+content_ingestion_service = ContentIngestionService(
+    content_sources_repo=content_sources_repo,
+    scripts_repo=scripts_repo,
+    workspace_repo=workspace_repo,
+    understanding_service=content_understanding_service,
+    voice_ingest_service=voice_ingest_service,
+)
+
 scripts_service = ScriptsService(
     scripts_repo=scripts_repo,
     creator_profiles_repo=creator_profiles_repo,
@@ -68,24 +97,32 @@ scripts_service = ScriptsService(
     performance_engine=performance_engine,
     ai_service=ai_service,
     settings=settings,
+    content_ingestion_service=content_ingestion_service,
 )
 dna_service = DnaService(
     scripts_repo=scripts_repo,
     creator_profiles_repo=creator_profiles_repo,
     ai_service=ai_service,
     audience_engine=audience_engine,
+    workspace_repo=workspace_repo,
+    voice_ingest_service=voice_ingest_service,
+)
+from app.services.idea_intelligence_service import IdeaIntelligenceService
+
+idea_intelligence_service = IdeaIntelligenceService(
+    profiles_repo=creator_profiles_repo,
+    ai_service=ai_service,
+    ideas_repo=ideas_repo,
+    scripts_repo=scripts_repo,
+    audience_repo=audience_personas_repo,
 )
 ideas_service = IdeasService(
     creator_profiles_repo=creator_profiles_repo,
     ideas_repo=ideas_repo,
     ai_service=ai_service,
+    intelligence_pipeline=idea_intelligence_service,
 )
-voice_ingest_service = VoiceIngestService(
-    brand_voice_repo=brand_voice_repo,
-    voice_embeddings_repo=voice_embeddings_repo,
-    usage_logs_repo=usage_logs_repo,
-    embedding_service=embedding_service,
-)
+# Unified ingestion singletons are wired above before scripts_service & dna_service.
 
 from app.services.comparisons_service import ComparisonsService
 
@@ -155,6 +192,17 @@ pattern_repo = PatternRepository()
 learning_proposal_repo = LearningProposalRepository()
 idea_feedback_repo = IdeaFeedbackRepository()
 creator_learning_runs_repo = CreatorLearningRunsRepository()
+
+ideas_service.intelligence_pipeline = IdeaIntelligenceService(
+    profiles_repo=creator_profiles_repo,
+    pattern_repo=pattern_repo,
+    evidence_repo=evidence_repo,
+    feedback_repo=idea_feedback_repo,
+    ai_service=ai_service,
+    scripts_repo=scripts_repo,
+    audience_repo=audience_personas_repo,
+    ideas_repo=ideas_repo,
+)
 
 evidence_engine = EvidenceEngine(
     evidence_repo=evidence_repo,
